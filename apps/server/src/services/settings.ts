@@ -13,6 +13,19 @@ export const DEFAULT_SETTINGS: Record<string, SettingValue> = {
   'ext.openPanel': true,
 }
 
+/** Settings that describe the whole instance (e.g. registration) are read from the newest copy. */
+export function getSharedSetting<T extends SettingValue = SettingValue>(db: DB, key: string): T | undefined {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ? ORDER BY updated_at DESC LIMIT 1').get(key) as
+    | { value: string }
+    | undefined
+  if (!row) return undefined
+  try {
+    return JSON.parse(row.value) as T
+  } catch {
+    return undefined
+  }
+}
+
 export function getSetting<T extends SettingValue = SettingValue>(db: DB, userId: string, key: string): T | undefined {
   const row = db.prepare('SELECT value FROM settings WHERE user_id = ? AND key = ?').get(userId, key) as
     | { value: string }

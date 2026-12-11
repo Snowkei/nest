@@ -168,6 +168,7 @@ export interface User {
   id: ID
   username: string
   displayName: string | null
+  role: 'admin' | 'member'
   createdAt: string
 }
 

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
   username TEXT NOT NULL UNIQUE COLLATE NOCASE,
   password_hash TEXT NOT NULL,
   display_name TEXT,
+  role TEXT NOT NULL DEFAULT 'member',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -181,4 +182,10 @@ function migrate(db: DB): void {
   ensure('collections', 'cover_url', 'TEXT')
   ensure('collections', 'accent', 'TEXT')
   ensure('collections', 'show_in_nav', 'INTEGER NOT NULL DEFAULT 1')
+  ensure('users', 'role', "TEXT NOT NULL DEFAULT 'member'")
+  const promoted = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get() as { n: number }
+  if (Number(promoted.n) === 0) {
+    const first = db.prepare('SELECT id FROM users ORDER BY created_at ASC LIMIT 1').get() as { id: string } | undefined
+    if (first) db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(first.id)
+  }
 }

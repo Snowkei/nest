@@ -4,18 +4,26 @@ import { ArrowRight, Loader2, LockKeyhole, UserRound } from 'lucide-react'
 import { Button, Input, useToast } from '../components/ui'
 import { api } from '../lib/api'
 import { useQueryClient } from '@tanstack/react-query'
+import { useMeta } from '../lib/queries'
 
 export function AuthPage() {
-  ;(window as unknown as { __authRenders: number }).__authRenders = ((window as unknown as { __authRenders: number }).__authRenders || 0) + 1
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const { data: meta } = useMeta()
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const firstRun = meta ? !meta.hasUsers : false
+  const canRegister = meta ? meta.registrationOpen : false
+
+  useEffect(() => {
+    if (firstRun) setMode('register')
+  }, [firstRun])
 
   useEffect(() => {
     api
@@ -71,16 +79,16 @@ export function AuthPage() {
             收进一个巢。
           </p>
           <p className="mt-5 text-[13.5px] leading-relaxed text-[#f2ede2]/65">
-            分组、标签、会员到期提醒，还有一块安静的导航页。
-            数据在你自己手里，通过 WebDAV / S3 在多端之间流动。
+            分组、标签、会员到期提醒，还有一块可定制的导航页。
+            收一次，手机、平板、桌面和浏览器插件上都能找到。
           </p>
           <div className="mt-10 flex gap-8 text-[11.5px] text-[#f2ede2]/45">
-            <div><div className="font-display text-lg text-[#f2ede2]/85">私有</div>数据留在你的 NAS</div>
+            <div><div className="font-display text-lg text-[#f2ede2]/85">私有</div>数据留在你自己的服务器</div>
             <div><div className="font-display text-lg text-[#f2ede2]/85">多端</div>浏览器 / 手机 / 桌面</div>
             <div><div className="font-display text-lg text-[#f2ede2]/85">开放</div>随时导入导出</div>
           </div>
         </div>
-        <div className="relative text-[11px] text-[#f2ede2]/35">Nest · 自托管收藏夹</div>
+        <div className="relative text-[11px] text-[#f2ede2]/35">Nest · 把喜欢的网站收进一个巢</div>
       </div>
 
       <div className="flex items-center justify-center px-6 py-12">
@@ -91,7 +99,11 @@ export function AuthPage() {
           </div>
           <h2 className="font-display text-[26px] tracking-tight">{mode === 'login' ? '欢迎回来' : '开始筑巢'}</h2>
           <p className="mt-1.5 text-[13px] text-muted">
-            {mode === 'login' ? '输入账号，回到你的收藏。' : '第一次使用，先创建一个只属于你的账号。'}
+            {mode === 'login'
+              ? '输入账号，回到你的收藏。'
+              : firstRun
+                ? '第一次部署，先创建一个管理员账号。'
+                : '创建一个只属于你的账号。'}
           </p>
 
           <form onSubmit={submit} className="mt-7 space-y-3.5">
@@ -131,15 +143,19 @@ export function AuthPage() {
             </Button>
           </form>
 
-          <button
-            onClick={() => {
-              setMode(mode === 'login' ? 'register' : 'login')
-              setError(null)
-            }}
-            className="mt-5 w-full text-center text-[12px] text-muted transition hover:text-ink"
-          >
-            {mode === 'login' ? '第一次来？创建一个账号' : '已经有账号了？去登录'}
-          </button>
+          {canRegister || mode === 'register' ? (
+            <button
+              onClick={() => {
+                setMode(mode === 'login' ? 'register' : 'login')
+                setError(null)
+              }}
+              className="mt-5 w-full text-center text-[12px] text-muted transition hover:text-ink"
+            >
+              {mode === 'login' ? (firstRun ? '第一次部署？创建管理员账号' : '第一次来？创建一个账号') : '已经有账号了？去登录'}
+            </button>
+          ) : (
+            <p className="mt-5 text-center text-[11.5px] text-muted/70">这个巢暂时不接受新成员。需要账号的话，找管理员开通。</p>
+          )}
           <p className="mt-10 text-center text-[10.5px] leading-relaxed text-muted/60">
             账号与数据都保存在你自己的服务器上。
             <br />

@@ -13,6 +13,8 @@ export interface AuthUser {
   id: string
   username: string
   displayName: string | null
+  role: 'admin' | 'member'
+  createdAt: string
 }
 
 interface UserRow {
@@ -20,6 +22,7 @@ interface UserRow {
   username: string
   password_hash: string
   display_name: string | null
+  role: string | null
   created_at: string
   updated_at: string
 }
@@ -82,15 +85,18 @@ const toUser = (row: UserRow): AuthUser => ({
   id: row.id,
   username: row.username,
   displayName: row.display_name,
+  role: row.role === 'admin' ? 'admin' : 'member',
+  createdAt: row.created_at,
 })
 
 export function createUser(db: DB, username: string, password: string, displayName?: string | null): AuthUser {
   const id = newId()
   const now = nowIso()
+  const role = userCount(db) === 0 ? 'admin' : 'member'
   db.prepare(
-    'INSERT INTO users (id, username, password_hash, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(id, username.trim(), hashPassword(password), displayName?.trim() || null, now, now)
-  return { id, username: username.trim(), displayName: displayName?.trim() || null }
+    'INSERT INTO users (id, username, password_hash, display_name, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, username.trim(), hashPassword(password), displayName?.trim() || null, role, now, now)
+  return { id, username: username.trim(), displayName: displayName?.trim() || null, role, createdAt: now }
 }
 
 export function findUserRow(db: DB, username: string): UserRow | null {
@@ -135,7 +141,7 @@ export function resolveSession(db: DB, token: string | undefined): AuthUser | nu
   const id = sha256(token)
   const row = db
     .prepare(
-      `SELECT u.id, u.username, u.display_name, s.expires_at
+      `SELECT u.id, u.username, u.display_name, u.role, u.created_at, s.expires_at
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id = ?`,
     )
@@ -175,7 +181,7 @@ export function resolveApiToken(db: DB, raw: string | undefined): AuthUser | nul
   if (!raw || !raw.startsWith('nest_')) return null
   const row = db
     .prepare(
-      `SELECT u.id, u.username, u.display_name, t.id AS token_id
+      `SELECT u.id, u.username, u.display_name, u.role, u.created_at, t.id AS token_id
        FROM api_tokens t JOIN users u ON u.id = t.user_id
        WHERE t.token_hash = ?`,
     )

@@ -12,6 +12,7 @@ import {
   verifyUserPassword,
 } from '../auth'
 import { getAuth, HttpError, RateLimiter, clientIp } from '../security'
+import { getSharedSetting } from '../services/settings'
 import { guard, user, type RouteDeps } from './shared'
 
 const MIN_PASSWORD = 8
@@ -43,7 +44,8 @@ export function authRoutes(deps: RouteDeps): (app: FastifyInstance) => void {
       '/auth/register',
       guard(async (req, reply) => {
         const body = (req.body ?? {}) as { username?: string; password?: string; displayName?: string }
-        if (userCount(deps.db) > 0) throw new HttpError(403, '已经初始化过了，请直接登录', 'already_initialized')
+        const open = userCount(deps.db) === 0 || getSharedSetting<boolean>(deps.db, 'auth.allowRegistration') === true
+        if (!open) throw new HttpError(403, '这个巢暂时不接受新成员，请让管理员在设置里打开注册', 'registration_closed')
         const usernameError = validateUsername(String(body.username ?? '').trim())
         if (usernameError) throw new HttpError(400, usernameError, 'invalid_username')
         if (!body.password || body.password.length < MIN_PASSWORD) {

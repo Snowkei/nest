@@ -59,6 +59,40 @@ describe('api', () => {
       payload: { username: 'another', password: 'nesttest123' },
     })
     expect(second.statusCode).toBe(403)
+
+    const meta = await call('GET', '/api/meta')
+    expect(meta.status).toBe(200)
+    expect(meta.json.hasUsers).toBe(true)
+    expect(meta.json.registrationOpen).toBe(false)
+    expect(meta.json.app).toBe('nest')
+  })
+
+  it('管理员可以打开注册，普通用户不行', async () => {
+    const me = await call('GET', '/api/auth/me')
+    expect(me.json.user.role).toBe('admin')
+
+    const open = await call('PUT', '/api/settings', { key: 'auth.allowRegistration', value: true })
+    expect(open.status).toBe(200)
+    const meta = await call('GET', '/api/meta')
+    expect(meta.json.registrationOpen).toBe(true)
+
+    const joined = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { username: 'friend', password: 'nesttest123' },
+    })
+    expect(joined.statusCode).toBe(201)
+    const rawJoined = joined.headers['set-cookie']
+    const joinedCookie = (Array.isArray(rawJoined) ? rawJoined[0] : String(rawJoined)).split(';')[0]
+    const friendMe = await bundle.app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: joinedCookie } })
+    expect(friendMe.json<{ user: { role: string } }>().user.role).toBe('member')
+    const denied = await bundle.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: { cookie: joinedCookie },
+      payload: { key: 'auth.allowRegistration', value: false },
+    })
+    expect(denied.statusCode).toBe(403)
   })
 
   it('未登录会被挡住', async () => {

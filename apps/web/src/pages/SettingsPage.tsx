@@ -923,7 +923,24 @@ function SyncPanel() {
 
 function AccountPanel() {
   const { data: me } = useMe()
+  const { data: settingsData } = useSettings()
   const toast = useToast()
+  const [allowRegistration, setAllowRegistration] = useState(false)
+  useEffect(() => {
+    if (settingsData?.settings['auth.allowRegistration'] !== undefined) {
+      setAllowRegistration(Boolean(settingsData.settings['auth.allowRegistration']))
+    }
+  }, [settingsData])
+  const saveRegistration = async (value: boolean) => {
+    setAllowRegistration(value)
+    try {
+      await api.saveSetting('auth.allowRegistration', value)
+      toast(value ? '已允许新用户注册' : '已关闭注册')
+    } catch (error) {
+      setAllowRegistration(!value)
+      toast((error as Error).message || '保存失败', 'error')
+    }
+  }
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [tokens, setTokens] = useState<{ id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null }[]>([])
@@ -988,7 +1005,7 @@ function AccountPanel() {
 
   return (
     <div className="space-y-4">
-      <Panel title="账号" description="这个 Nest 实例只有你自己的账号。">
+      <Panel title="账号" description="这是你自己的账号；同一实例可以邀请家人或朋友各用各的空间。">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-full bg-accent-soft text-[15px] font-semibold text-accent">
             {(me?.user.displayName || me?.user.username || 'N').slice(0, 1).toUpperCase()}
@@ -999,6 +1016,18 @@ function AccountPanel() {
           </div>
         </div>
       </Panel>
+
+      {me?.user.role === 'admin' ? (
+        <Panel title="新成员" description="关闭后只有已有账号能登录；第一个账号始终是管理员。">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="text-[13px]">允许新用户注册</div>
+              <p className="mt-0.5 text-[11.5px] text-muted">打开后，登录页会出现「创建账号」入口。</p>
+            </div>
+            <Switch checked={allowRegistration} onChange={saveRegistration} />
+          </div>
+        </Panel>
+      ) : null}
 
       <Panel title="修改密码" description="修改后，其他设备上的登录状态会失效。">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -1078,7 +1107,7 @@ function AboutPanel() {
         <div className="flex items-start gap-4">
           <img src="/logo.svg" alt="" className="h-14 w-14 rounded-2xl" />
           <div className="text-[12.5px] leading-relaxed text-muted">
-            <p>版本 0.1.0 · 自托管收藏夹</p>
+            <p>版本 0.2.1 · 网站收藏夹</p>
             <p className="mt-1">数据存放在你自己的服务器上；云同步只负责在多端之间传递一份快照。</p>
             <p className="mt-1">当前状态：{health ?? '检查中…'}</p>
           </div>

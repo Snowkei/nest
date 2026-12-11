@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify'
-import { getAllSettings, setSetting } from '../services/settings'
+import { getAllSettings, getSharedSetting, setSetting } from '../services/settings'
+import { getAuth } from '../security'
+import { userCount } from '../auth'
 import { listCollections } from '../services/collections'
 import { HttpError } from '../security'
 import { guard, user, type RouteDeps } from './shared'
@@ -69,6 +71,9 @@ export function iconRoutes(deps: RouteDeps): (app: FastifyInstance) => void {
         const me = user(deps.db, req)
         const body = (req.body ?? {}) as { key?: string; value?: unknown }
         if (!body.key) throw new HttpError(400, '缺少设置项', 'bad_request')
+        if (body.key === 'auth.allowRegistration' && me.role !== 'admin') {
+          throw new HttpError(403, '只有管理员可以修改注册开关', 'forbidden')
+        }
         setSetting(deps.db, me.id, body.key, body.value as never)
         reply.send({ ok: true })
       }),
@@ -77,12 +82,16 @@ export function iconRoutes(deps: RouteDeps): (app: FastifyInstance) => void {
     app.get(
       '/meta',
       guard(async (req, reply) => {
-        const me = user(deps.db, req)
-        const collections = listCollections(deps.db, me.id).length
+        const auth = getAuth(deps.db, req)
+        const users = userCount(deps.db)
+        const collections = auth ? listCollections(deps.db, auth.user.id).length : 0
         reply.send({
-          version: '1.0.0',
+          app: 'nest',
+          version: '0.2.1',
           collections,
           extension: deps.config.publicOrigin ?? null,
+          hasUsers: users > 0,
+          registrationOpen: users === 0 || getSharedSetting<boolean>(deps.db, 'auth.allowRegistration') === true,
         })
       }),
     )

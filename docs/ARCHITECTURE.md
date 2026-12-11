@@ -267,3 +267,11 @@ src/
 - 测试：`@nest/core` 15 项（URL/tags/search/grouping/规则/导入导出/合并）、`@nest/server` 6 项集成（注册、鉴权、CRUD、去重、导入、文件夹同步幂等、Token 撤销）、`@nest/web` 3 项（会员状态、金额、域名/时间）。
 - 部署：`Dockerfile` 多阶段（node:24-alpine），运行阶段 `USER node`，数据卷 `/data`，`NEST_WEB_DIST=/app/web`，健康检查 `/api/health`；`docker-compose.yml` 映射 8787 与 `./data`。
 - 已知限制：Firefox MV3 未适配；拖拽排序仅桌面端；图标抓取依赖外网 favicon 服务（可关）；同步为整份快照，超大书签库（>2 万条）建议改用 S3 并降低频率。
+
+
+## 0.2.1 · 多用户与注册
+
+- `users.role`（`admin` / `member`）：首个注册用户自动成为管理员；旧库在启动迁移时补列并提升最早创建的用户。
+- 注册策略：实例无用户时始终允许（创建管理员）；之后由管理员在「设置 → 账号 → 新成员」打开 `auth.allowRegistration`，关闭时 `POST /api/auth/register` 返回 403。
+- `GET /api/meta` 是公开端点，返回 `{ app, version, hasUsers, registrationOpen, collections }`，登录页据此决定是否显示「创建账号」。
+- 数据隔离沿用以 `user_id` 为边界的查询与写入；设置分两类：外观/同步等按用户存储，注册开关以 `getSharedSetting` 读取最新一份，仅管理员可写。

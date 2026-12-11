@@ -344,6 +344,17 @@ export class NestClient {
     )
   }
 
+  meta() {
+    return this.request<{
+      app: string
+      version: string
+      collections: number
+      extension: string | null
+      hasUsers: boolean
+      registrationOpen: boolean
+    }>('GET', '/meta')
+  }
+
   health() {
     return this.request<{ ok: boolean; name: string; time: string }>('GET', '/health')
   }

@@ -7,6 +7,10 @@ export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api.me(), retry: false, staleTime: 60_000 })
 }
 
+export function useMeta() {
+  return useQuery({ queryKey: ['meta'], queryFn: () => api.meta(), staleTime: 60_000 })
+}
+
 export function useCollections() {
   return useQuery({ queryKey: ['collections'], queryFn: () => api.listCollections(), staleTime: 10_000 })
 }

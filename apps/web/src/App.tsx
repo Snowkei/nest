@@ -84,6 +84,7 @@ function Root() {
       <Routes>
         <Route element={<Shell />}>
           <Route path="/" element={<NavPage />} />
+          <Route path="/auth" element={<Navigate to="/" replace />} />
           <Route path="library" element={<LibraryPage />} />
           <Route path="trash" element={<TrashPage />} />
           <Route path="settings" element={<SettingsPage />} />
