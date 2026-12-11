@@ -10,6 +10,7 @@ import {
   Search,
   Tag as TagIcon,
   Trash2,
+  WandSparkles,
   X,
 } from 'lucide-react'
 import type { Bookmark } from '@nest/core'
@@ -17,6 +18,7 @@ import { evaluateRules } from '@nest/core'
 import { BookmarkCard } from '../components/BookmarkCard'
 import { BookmarkEditor } from '../components/BookmarkEditor'
 import { CollectionEditor } from '../components/CollectionEditor'
+import { OrganizeDialog } from '../components/OrganizeDialog'
 import { Badge, Button, EmptyState, IconButton, Select, Spinner, useToast } from '../components/ui'
 import { cn } from '../lib/format'
 import { useBookmarks, useCollections, useDeleteBookmark, useUpdateBookmark } from '../lib/queries'
@@ -44,6 +46,7 @@ export function LibraryPage() {
 
   const [pageNum, setPageNum] = useState(1)
   const [items, setItems] = useState<Bookmark[]>([])
+  const [organizing, setOrganizing] = useState(false)
   const [editor, setEditor] = useState<Bookmark | null | undefined>(undefined)
 
   const query = smart
@@ -195,6 +198,9 @@ export function LibraryPage() {
             <option value="oldest">最早收藏</option>
             <option value="domain">按域名</option>
           </Select>
+          <Button variant="secondary" size="sm" onClick={() => setOrganizing(true)}>
+            <WandSparkles className="h-3.5 w-3.5" /> 智能整理
+          </Button>
           <div className="flex items-center rounded-lg border border-line bg-surface p-0.5">
             <IconButton label="网格" className={cn('h-7 w-7', view === 'grid' && 'bg-accent-soft text-accent')} onClick={() => setView('grid')}>
               <Grid2X2 className="h-3.5 w-3.5" />
@@ -267,6 +273,7 @@ export function LibraryPage() {
         defaultCollectionId={collection?.kind === 'folder' ? collection.id : null}
         onClose={() => setEditor(undefined)}
       />
+      <OrganizeDialog open={organizing} onClose={() => setOrganizing(false)} />
     </div>
   )
 }

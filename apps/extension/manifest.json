@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Nest · 巢",
   "description": "把喜欢的网站收进巢里。Nest 自托管收藏夹的快速收藏插件。",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "102",
   "permissions": [
     "storage",

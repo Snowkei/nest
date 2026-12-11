@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Image as ImageIcon, Loader2, Sparkles, Upload } from 'lucide-react'
 import type { Collection } from '@nest/core'
 import { buildTree, flattenTree, SMART_PRESETS } from '@nest/core'
-import { Button, Field, Input, Modal, Segmented, Select, Textarea, useToast } from './ui'
+import { Button, Field, Input, Modal, Segmented, Select, Switch, Textarea, useToast } from './ui'
 import { cn } from '../lib/format'
 import { api } from '../lib/api'
 import { invalidateAll, useCollections } from '../lib/queries'
@@ -32,7 +32,12 @@ export function CollectionEditor({
   const [parentId, setParentId] = useState('')
   const [kind, setKind] = useState<'folder' | 'smart'>('folder')
   const [preset, setPreset] = useState(SMART_PRESETS[0]?.id ?? '')
+  const [coverUrl, setCoverUrl] = useState<string | null>(null)
+  const [accent, setAccent] = useState<string | null>(null)
+  const [showInNav, setShowInNav] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const coverRef = useRef<HTMLInputElement>(null)
   const editing = Boolean(collection)
 
   useEffect(() => {
@@ -43,6 +48,9 @@ export function CollectionEditor({
     setColor(collection?.color ?? null)
     setParentId(collection?.parentId ?? defaultParentId ?? '')
     setKind(collection?.kind === 'smart' ? 'smart' : 'folder')
+    setCoverUrl(collection?.coverUrl ?? null)
+    setAccent(collection?.accent ?? null)
+    setShowInNav(collection?.showInNav !== false)
     const presetId = SMART_PRESETS.find((item) =>
       JSON.stringify(item.rules) === JSON.stringify(collection?.rules ?? null),
     )?.id
@@ -70,6 +78,9 @@ export function CollectionEditor({
       icon,
       color,
       parentId: parentId || null,
+      coverUrl,
+      accent,
+      showInNav,
       kind,
       rules: kind === 'smart' ? chosen?.rules : { match: 'all' as const, rules: [] },
     }
@@ -169,6 +180,60 @@ export function CollectionEditor({
                   ))}
                 </div>
               </Field>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="封面图" hint="可选，显示在分组卡片上">
+                <div className="flex items-center gap-2">
+                  {coverUrl ? <img src={coverUrl} alt="" className="h-10 w-16 rounded-lg object-cover" /> : <div className="flex h-10 w-16 items-center justify-center rounded-lg border border-dashed border-line text-muted"><ImageIcon className="h-4 w-4" /></div>}
+                  <Button variant="secondary" size="sm" type="button" onClick={() => coverRef.current?.click()} disabled={uploading}>
+                    {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />} 上传
+                  </Button>
+                  {coverUrl ? <button className="text-[11px] text-muted hover:text-ink" onClick={() => setCoverUrl(null)}>移除</button> : null}
+                  <input
+                    ref={coverRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                    className="hidden"
+                    onChange={async (event) => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (!file) return
+                      setUploading(true)
+                      try {
+                        const data = await new Promise<string>((resolve, reject) => {
+                          const reader = new FileReader()
+                          reader.onload = () => resolve(String(reader.result ?? ''))
+                          reader.onerror = () => reject(new Error('读取失败'))
+                          reader.readAsDataURL(file)
+                        })
+                        const result = await api.uploadBackground(data)
+                        setCoverUrl(result.url)
+                      } catch (error) {
+                        toast((error as Error).message || '上传失败', 'error')
+                      } finally {
+                        setUploading(false)
+                      }
+                    }}
+                  />
+                </div>
+              </Field>
+              <Field label="独立强调色" hint="可选，覆盖全局主题色">
+                <div className="flex h-10 items-center gap-1.5">
+                  <button onClick={() => setAccent(null)} className={cn('h-6 w-6 rounded-full border border-line bg-surface text-[10px] text-muted', !accent && 'ring-2 ring-ink/30')}>—</button>
+                  {COLORS.map((value) => (
+                    <button
+                      key={value}
+                      onClick={() => setAccent(value)}
+                      style={{ backgroundColor: value }}
+                      className={cn('h-6 w-6 rounded-full transition', accent === value ? 'ring-2 ring-offset-2 ring-ink/40 ring-offset-paper' : 'hover:scale-110')}
+                    />
+                  ))}
+                </div>
+              </Field>
+            </div>
+            <div className="flex items-center justify-between rounded-xl border border-line/70 px-3 py-2 text-[12.5px]">
+              在左侧边栏和导航页显示这个分组
+              <Switch checked={showInNav} onChange={setShowInNav} />
             </div>
           </>
         ) : (

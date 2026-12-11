@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  ChevronDown,
   Compass,
   FolderPlus,
   Library,
@@ -27,6 +28,7 @@ import { cn, hostOf } from '../lib/format'
 import { useCollections, useMe, useSyncState, invalidateAll } from '../lib/queries'
 import { api } from '../lib/api'
 import { useUI } from '../store/ui'
+import { useNav } from '../store/nav'
 import { applyTheme } from '../lib/theme'
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -44,6 +46,8 @@ export function Shell() {
   const setPaletteOpen = useUI((s) => s.setPaletteOpen)
   const addOpen = useUI((s) => s.addOpen)
   const setAddOpen = useUI((s) => s.setAddOpen)
+  const collapsedGroups = useNav((s) => s.collapsedGroups)
+  const toggleGroup = useNav((s) => s.toggleGroup)
   const theme = useUI((s) => s.theme)
   const setTheme = useUI((s) => s.setTheme)
 
@@ -54,7 +58,10 @@ export function Shell() {
 
   const activeCollection = params.get('collection')
 
-  const tree = useMemo(() => buildTree((collections?.items ?? []).filter((c) => !c.deletedAt)), [collections])
+  const tree = useMemo(
+    () => buildTree((collections?.items ?? []).filter((c) => !c.deletedAt && c.showInNav !== false)),
+    [collections],
+  )
   const flat = useMemo(() => flattenTree(tree), [tree])
 
   useEffect(() => {
@@ -116,6 +123,26 @@ export function Shell() {
     }
   }
 
+  const isSettings = location.pathname.startsWith('/settings')
+  const hasChildren = useMemo(() => {
+    const set = new Set<string>()
+    for (const node of flat) if (node.parentId) set.add(node.parentId)
+    return set
+  }, [flat])
+  const visibleFlat = useMemo(() => {
+    const hidden = new Set<string>()
+    const out: typeof flat = []
+    for (const node of flat) {
+      if (node.parentId && hidden.has(node.parentId)) {
+        hidden.add(node.id)
+        continue
+      }
+      out.push(node)
+      if (collapsedGroups.includes(node.id)) hidden.add(node.id)
+    }
+    return out
+  }, [flat, collapsedGroups])
+
   const navItems = [
     { to: '/', label: '导航', icon: Compass, end: true },
     { to: '/library', label: '书签库', icon: Library },
@@ -128,6 +155,7 @@ export function Shell() {
         <div className="fixed inset-0 z-40 bg-ink/30 backdrop-blur-[2px] lg:hidden" onClick={() => setSidebarOpen(false)} />
       ) : null}
 
+      {!isSettings ? (
       <aside
         className={cn(
           'fixed inset-y-0 left-0 z-50 flex w-[268px] flex-col border-r border-line bg-surface/80 backdrop-blur-xl transition-transform duration-300 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:bg-surface/60',
@@ -200,7 +228,7 @@ export function Shell() {
             </p>
           ) : (
             <div className="space-y-0.5">
-              {flat.map((node) => (
+              {visibleFlat.map((node) => (
                 <div key={node.id} className="group relative">
                   <button
                     onClick={() => navigate(`/library?collection=${node.id}`)}
@@ -210,8 +238,32 @@ export function Shell() {
                         ? 'bg-accent-soft font-medium text-accent'
                         : 'text-muted hover:bg-ink/[0.04] hover:text-ink dark:hover:bg-white/[0.05]',
                     )}
-                    style={{ paddingLeft: 10 + node.depth * 14 }}
+                    style={{ paddingLeft: 6 + node.depth * 14 }}
                   >
+                    {hasChildren.has(node.id) ? (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          event.preventDefault()
+                          toggleGroup(node.id)
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.stopPropagation()
+                            event.preventDefault()
+                            toggleGroup(node.id)
+                          }
+                        }}
+                        className="flex h-4 w-3 shrink-0 items-center justify-center rounded text-muted/60 hover:text-ink"
+                        aria-label={collapsedGroups.includes(node.id) ? '展开分组' : '收起分组'}
+                      >
+                        <ChevronDown className={cn('h-3 w-3 transition', collapsedGroups.includes(node.id) && '-rotate-90')} />
+                      </span>
+                    ) : (
+                      <span className="w-3 shrink-0" />
+                    )}
                     <span className="w-4 text-center text-[13px] leading-none">{node.icon ?? <FolderTree className="h-3.5 w-3.5" />}</span>
                     <span className="flex-1 truncate text-left">{node.name}</span>
                     {node.kind === 'smart' ? <span className="text-[9.5px] text-accent/70">智能</span> : null}
@@ -296,12 +348,22 @@ export function Shell() {
           </div>
         </div>
       </aside>
+      ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line/70 bg-paper/85 px-4 backdrop-blur-xl sm:px-6">
-          <IconButton label="打开侧栏" className="lg:hidden" onClick={() => setSidebarOpen(true)}>
-            <MenuIcon className="h-4 w-4" />
-          </IconButton>
+          {isSettings ? (
+            <button
+              onClick={() => navigate('/')}
+              className="flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-[12.5px] text-muted transition hover:bg-ink/[0.04] hover:text-ink dark:hover:bg-white/[0.05]"
+            >
+              <ChevronDown className="h-3.5 w-3.5 rotate-90" /> 返回导航
+            </button>
+          ) : (
+            <IconButton label="打开侧栏" className="lg:hidden" onClick={() => setSidebarOpen(true)}>
+              <MenuIcon className="h-4 w-4" />
+            </IconButton>
+          )}
           <button
             onClick={() => setPaletteOpen(true)}
             className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-xl px-2 text-[12.5px] text-muted transition hover:bg-ink/[0.04] sm:max-w-sm dark:hover:bg-white/[0.05]"

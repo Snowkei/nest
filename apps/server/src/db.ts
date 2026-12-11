@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS collections (
   description TEXT NOT NULL DEFAULT '',
   icon TEXT,
   color TEXT,
+  cover_url TEXT,
+  accent TEXT,
+  show_in_nav INTEGER NOT NULL DEFAULT 1,
   kind TEXT NOT NULL DEFAULT 'folder',
   sort TEXT NOT NULL DEFAULT 'manual',
   view TEXT NOT NULL DEFAULT 'grid',
@@ -57,6 +60,18 @@ CREATE TABLE IF NOT EXISTS collections (
 );
 CREATE INDEX IF NOT EXISTS collections_user ON collections(user_id, deleted_at);
 CREATE INDEX IF NOT EXISTS collections_parent ON collections(parent_id);
+
+CREATE TABLE IF NOT EXISTS nav_profiles (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  config TEXT NOT NULL DEFAULT '{}',
+  position REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS nav_profiles_user ON nav_profiles(user_id, deleted_at);
 
 CREATE TABLE IF NOT EXISTS bookmarks (
   id TEXT PRIMARY KEY,
@@ -142,6 +157,7 @@ export function openDb(file: string): DB {
   db.exec('PRAGMA foreign_keys = ON;')
   db.exec('PRAGMA busy_timeout = 5000;')
   db.exec(SCHEMA)
+  migrate(db)
   return db
 }
 
@@ -151,4 +167,18 @@ export function closeDb(db: DB): void {
   } catch {
     /* ignore */
   }
+}
+
+/** 给早期版本的数据库补列：SQLite 的 ADD COLUMN 不能重复执行，先查表结构。 */
+function migrate(db: DB): void {
+  const columns = (table: string): Set<string> => {
+    const rows = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+    return new Set(rows.map((row) => row.name))
+  }
+  const ensure = (table: string, name: string, ddl: string) => {
+    if (!columns(table).has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`)
+  }
+  ensure('collections', 'cover_url', 'TEXT')
+  ensure('collections', 'accent', 'TEXT')
+  ensure('collections', 'show_in_nav', 'INTEGER NOT NULL DEFAULT 1')
 }

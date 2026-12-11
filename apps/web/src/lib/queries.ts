@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { BookmarkQuery } from '@nest/sdk'
+import type { Bookmark, BookmarkQuery } from '@nest/sdk'
 import { api } from './api'
 import type { BookmarkInput } from '@nest/sdk'
 
@@ -74,5 +74,38 @@ export function useVisitBookmark() {
   return useMutation({
     mutationFn: (id: string) => api.visit(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['stats'] }),
+  })
+}
+
+export function useNavProfiles() {
+  return useQuery({
+    queryKey: ['nav-profiles'],
+    queryFn: async () => (await api.navProfiles()).items,
+  })
+}
+
+export function useOrganizePreview(enabled: boolean, scope: 'ungrouped' | 'all') {
+  return useQuery({
+    queryKey: ['organize', scope],
+    queryFn: () => api.organizePreview({ scope }),
+    enabled,
+    staleTime: 0,
+  })
+}
+
+/** Nav page needs the whole library in one go; loop the paginated API (cap 2000). */
+export function useNavBookmarks() {
+  return useQuery({
+    queryKey: ['bookmarks', 'nav-all'],
+    queryFn: async () => {
+      const items: Bookmark[] = []
+      for (let page = 1; page <= 10; page += 1) {
+        const chunk = await api.listBookmarks({ page, pageSize: 200, sort: 'recent' })
+        items.push(...chunk.items)
+        if (!chunk.hasMore) break
+      }
+      return items
+    },
+    staleTime: 30_000,
   })
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { SyncAdapterKind, SyncConfig, SyncRun, SyncState } from '@nest/core'
+import type { SettingRecord, SyncAdapterKind, SyncConfig, SyncRun, SyncState } from '@nest/core'
 import { mergeRecords } from '@nest/core'
 import type { DB } from '../db'
 import type { AppConfig } from '../config'
@@ -13,13 +13,58 @@ import {
 import { FolderStore } from '../storage/folder'
 import { WebDavStore } from '../storage/webdav'
 import { S3Store } from '../storage/s3'
+import { GitHubStore } from '../storage/github'
 import { RemoteError, type RemoteStore } from '../storage/types'
-import { applySnapshot, buildSnapshot, parseSnapshot, type Snapshot } from './sync-data'
+import { applySnapshot, buildSnapshot, parseSnapshot, SNAPSHOT_VERSION, type Snapshot } from './sync-data'
 
 const SYNC_FILE = 'nest/sync.json'
 const LOCK_FILE = 'nest/sync.lock'
 const LOCK_TTL_MS = 10 * 60 * 1000
 const MIN_INTERVAL_MS = 15_000
+
+function mergeSettings(local: SettingRecord[], remote: SettingRecord[]): SettingRecord[] {
+  const map = new Map<string, SettingRecord>()
+  for (const item of local) map.set(item.key, item)
+  for (const item of remote) {
+    const current = map.get(item.key)
+    if (!current || String(item.updatedAt) > String(current.updatedAt)) map.set(item.key, item)
+  }
+  return [...map.values()]
+}
+
+interface Merged {
+  snapshot: Snapshot
+  pushed: number
+  pulled: number
+}
+
+function mergeSnapshot(local: Snapshot, remote: Snapshot): Merged {
+  const collections = mergeRecords(local.collections, remote.collections)
+  const bookmarks = mergeRecords(local.bookmarks, remote.bookmarks)
+  const navProfiles = mergeRecords(local.navProfiles ?? [], remote.navProfiles ?? [])
+  const settings = mergeSettings(local.settings ?? [], remote.settings ?? [])
+  const pushed =
+    bookmarks.stats.keptLocal + collections.stats.keptLocal + navProfiles.stats.keptLocal
+  const pulled =
+    bookmarks.stats.addedFromRemote +
+    bookmarks.stats.updatedFromRemote +
+    collections.stats.addedFromRemote +
+    collections.stats.updatedFromRemote +
+    navProfiles.stats.addedFromRemote +
+    navProfiles.stats.updatedFromRemote
+  return {
+    pushed,
+    pulled,
+    snapshot: {
+      ...local,
+      collections: collections.merged,
+      bookmarks: bookmarks.merged,
+      navProfiles: navProfiles.merged,
+      settings,
+    },
+  }
+}
+
 
 interface StoredConfig {
   kind: SyncAdapterKind
@@ -34,6 +79,13 @@ interface StoredConfig {
     accessKeyId: string
     secretAccessKey?: SealedBox
     pathStyle: boolean
+  }
+  github: {
+    owner: string
+    repo: string
+    path: string
+    branch: string
+    token?: SealedBox
   }
   passphrase?: SealedBox
 }
@@ -57,6 +109,13 @@ interface SyncPatch {
     secretAccessKey?: string
     pathStyle?: boolean
   }
+  github?: {
+    owner?: string
+    repo?: string
+    path?: string
+    branch?: string
+    token?: string
+  }
   /** 传空字符串表示清除同步口令 */
   passphrase?: string
 }
@@ -68,6 +127,7 @@ const DEFAULT_CONFIG: StoredConfig = {
   folder: { path: '' },
   webdav: { url: '', username: '' },
   s3: { endpoint: '', region: 'us-east-1', bucket: '', accessKeyId: '', pathStyle: true },
+  github: { owner: '', repo: '', path: 'nest/sync.json', branch: 'main' },
 }
 
 export class SyncService {
@@ -91,6 +151,7 @@ export class SyncService {
         folder: { ...DEFAULT_CONFIG.folder, ...parsed.folder },
         webdav: { ...DEFAULT_CONFIG.webdav, ...parsed.webdav },
         s3: { ...DEFAULT_CONFIG.s3, ...parsed.s3 },
+        github: { ...DEFAULT_CONFIG.github, ...parsed.github },
       }
     } catch {
       /* corrupt config falls back to defaults */
@@ -132,6 +193,13 @@ export class SyncService {
         pathStyle: config.s3.pathStyle,
         hasSecret: Boolean(config.s3.secretAccessKey),
       },
+      github: {
+        owner: config.github.owner,
+        repo: config.github.repo,
+        path: config.github.path,
+        branch: config.github.branch,
+        hasToken: Boolean(config.github.token),
+      },
       hasPassphrase: Boolean(config.passphrase),
       lastSyncAt: state.lastSyncAt,
       lastError: state.lastError,
@@ -168,6 +236,16 @@ export class SyncService {
         next.s3.secretAccessKey = sealSecret(this.config, patch.s3.secretAccessKey)
       }
     }
+    if (patch.github) {
+      next.github = {
+        ...next.github,
+        owner: (patch.github.owner ?? next.github.owner).trim(),
+        repo: (patch.github.repo ?? next.github.repo).trim(),
+        path: (patch.github.path ?? next.github.path).trim() || 'nest/sync.json',
+        branch: (patch.github.branch ?? next.github.branch).trim() || 'main',
+      }
+      if (patch.github.token) next.github.token = sealSecret(this.config, patch.github.token)
+    }
     if (patch.passphrase !== undefined) {
       next.passphrase = patch.passphrase ? sealSecret(this.config, patch.passphrase) : undefined
     }
@@ -192,6 +270,18 @@ export class SyncService {
         url,
         username: patch?.webdav?.username ?? cfg.webdav.username,
         password: patch?.webdav?.password ?? this.secret(cfg.webdav.password),
+      })
+    }
+    if (kind === 'github') {
+      const owner = (patch?.github?.owner ?? cfg.github.owner).trim()
+      const repo = (patch?.github?.repo ?? cfg.github.repo).trim()
+      if (!owner || !repo) throw new RemoteError('请填写 GitHub 仓库的 owner 和 repo', 'config')
+      return new GitHubStore({
+        owner,
+        repo,
+        path: patch?.github?.path ?? cfg.github.path,
+        branch: patch?.github?.branch ?? cfg.github.branch,
+        token: patch?.github?.token ?? this.secret(cfg.github.token),
       })
     }
     const merged = { ...cfg.s3, ...patch?.s3 }
@@ -241,21 +331,16 @@ export class SyncService {
       const local = buildSnapshot(this.db, userId)
       let merged: Snapshot = local
       if (remote) {
-        const collections = mergeRecords(local.collections, remote.snapshot.collections)
-        const bookmarks = mergeRecords(local.bookmarks, remote.snapshot.bookmarks)
-        merged = { ...local, collections: collections.merged, bookmarks: bookmarks.merged }
-        pushed = bookmarks.stats.keptLocal + collections.stats.keptLocal
-        pulled =
-          bookmarks.stats.addedFromRemote +
-          bookmarks.stats.updatedFromRemote +
-          collections.stats.addedFromRemote +
-          collections.stats.updatedFromRemote
+        const result = mergeSnapshot(local, remote.snapshot)
+        merged = result.snapshot
+        pushed = result.pushed
+        pulled = result.pulled
         applySnapshot(this.db, userId, merged)
       }
       let data: Buffer = Buffer.alloc(0)
       for (let attempt = 0; ; attempt++) {
         const payload = Buffer.from(
-          JSON.stringify({ ...merged, app: 'nest', schemaVersion: 1, exportedAt: new Date().toISOString() }),
+          JSON.stringify({ ...merged, app: 'nest', schemaVersion: SNAPSHOT_VERSION, exportedAt: new Date().toISOString() }),
         )
         const passphrase = this.secret(config.passphrase)
         data = passphrase ? encryptSnapshot(passphrase, payload) : payload
@@ -269,9 +354,10 @@ export class SyncService {
           if (err instanceof RemoteError && err.code === 'conflict' && attempt < 2) {
             const retry = await this.readRemote(store, config)
             if (retry) {
-              const againC = mergeRecords(local.collections, retry.snapshot.collections)
-              const againB = mergeRecords(local.bookmarks, retry.snapshot.bookmarks)
-              merged = { ...local, collections: againC.merged, bookmarks: againB.merged }
+              const result = mergeSnapshot(local, retry.snapshot)
+              merged = result.snapshot
+              pushed = result.pushed
+              pulled = result.pulled
             }
             remote = retry
             continue

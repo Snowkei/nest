@@ -10,6 +10,9 @@ export interface CollectionRow {
   description: string
   icon: string | null
   color: string | null
+  cover_url: string | null
+  accent: string | null
+  show_in_nav: number
   kind: string
   sort: string
   view: string
@@ -72,6 +75,9 @@ export function rowToCollection(row: CollectionRow): Collection {
     description: row.description,
     icon: row.icon,
     color: row.color,
+    coverUrl: row.cover_url ?? null,
+    accent: row.accent ?? null,
+    showInNav: row.show_in_nav === 0 ? false : true,
     kind: (KINDS.includes(row.kind as CollectionKind) ? row.kind : 'folder') as CollectionKind,
     sort: (SORTS.includes(row.sort as SortMode) ? row.sort : 'manual') as SortMode,
     view: (VIEWS.includes(row.view as ViewMode) ? row.view : 'grid') as ViewMode,
@@ -102,11 +108,26 @@ export interface CollectionInput {
   description?: string
   icon?: string | null
   color?: string | null
+  coverUrl?: string | null
+  accent?: string | null
+  showInNav?: boolean
   kind?: CollectionKind
   sort?: SortMode
   view?: ViewMode
   rules?: unknown
   parentId?: ID | null
+}
+
+function cleanUrl(value: unknown): string | null {
+  const raw = String(value ?? '').trim()
+  if (!raw) return null
+  if (raw.length > 2000) return raw.slice(0, 2000)
+  return raw
+}
+
+function cleanColor(value: unknown): string | null {
+  const raw = String(value ?? '').trim()
+  return /^#[0-9a-fA-F]{6}$/.test(raw) ? raw.toLowerCase() : null
 }
 
 function validateName(name: unknown): string {
@@ -127,8 +148,8 @@ export function createCollection(db: DB, userId: string, input: CollectionInput)
     .get(userId, parentId) as { p: number }
   db.prepare(
     `INSERT INTO collections
-      (id, user_id, parent_id, name, description, icon, color, kind, sort, view, rules, position, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, user_id, parent_id, name, description, icon, color, cover_url, accent, show_in_nav, kind, sort, view, rules, position, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     userId,
@@ -136,7 +157,10 @@ export function createCollection(db: DB, userId: string, input: CollectionInput)
     name,
     String(input.description ?? '').slice(0, 500),
     input.icon ?? null,
-    input.color ?? null,
+    cleanColor(input.color),
+    cleanUrl(input.coverUrl),
+    cleanColor(input.accent),
+    input.showInNav === false ? 0 : 1,
     input.kind === 'smart' ? 'smart' : 'folder',
     SORTS.includes(input.sort as SortMode) ? (input.sort as string) : 'manual',
     VIEWS.includes(input.view as ViewMode) ? (input.view as string) : 'grid',
@@ -156,18 +180,24 @@ export function updateCollection(db: DB, userId: string, id: ID, patch: Collecti
     description: patch.description === undefined ? current.description : String(patch.description).slice(0, 500),
     icon: patch.icon === undefined ? current.icon : patch.icon,
     color: patch.color === undefined ? current.color : patch.color,
+    coverUrl: patch.coverUrl === undefined ? current.coverUrl : cleanUrl(patch.coverUrl),
+    accent: patch.accent === undefined ? current.accent : cleanColor(patch.accent),
+    showInNav: patch.showInNav === undefined ? current.showInNav : Boolean(patch.showInNav),
     kind: patch.kind ?? current.kind,
     sort: patch.sort ?? current.sort,
     view: patch.view ?? current.view,
     rules: patch.rules === undefined ? current.rules : normalizeRules(patch.rules),
   }
   db.prepare(
-    `UPDATE collections SET name=?, description=?, icon=?, color=?, kind=?, sort=?, view=?, rules=?, updated_at=? WHERE id=? AND user_id=?`,
+    `UPDATE collections SET name=?, description=?, icon=?, color=?, cover_url=?, accent=?, show_in_nav=?, kind=?, sort=?, view=?, rules=?, updated_at=? WHERE id=? AND user_id=?`,
   ).run(
     next.name,
     next.description,
     next.icon,
     next.color,
+    next.coverUrl,
+    next.accent,
+    next.showInNav ? 1 : 0,
     next.kind === 'smart' ? 'smart' : 'folder',
     SORTS.includes(next.sort) ? next.sort : 'manual',
     VIEWS.includes(next.view) ? next.view : 'grid',

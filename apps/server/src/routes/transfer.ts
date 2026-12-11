@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
-import { getAllSettings, setSetting } from '../services/settings'
 import { buildSnapshot } from '../services/sync-data'
 import { exportNetscape, importFile, restoreBackup } from '../services/transfer'
+import { setSetting } from '../services/settings'
 import { HttpError } from '../security'
 import { guard, user, type RouteDeps } from './shared'
 
@@ -33,7 +33,6 @@ export function transferRoutes(deps: RouteDeps): (app: FastifyInstance) => void 
               kind: 'backup',
               version: 1,
               user: me.username,
-              settings: getAllSettings(deps.db, me.id),
             },
             null,
             2,

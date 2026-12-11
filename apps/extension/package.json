@@ -1,6 +1,6 @@
 {
   "name": "@nest/extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Nest 浏览器扩展（MV3，纯 JS，无需构建）",
   "scripts": {

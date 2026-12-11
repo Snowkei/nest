@@ -23,7 +23,7 @@ export interface RemoteEntry {
 }
 
 export interface RemoteStore {
-  readonly kind: 'folder' | 'webdav' | 's3'
+  readonly kind: 'folder' | 'webdav' | 's3' | 'github'
   test(): Promise<void>
   read(key: string): Promise<RemoteFile | null>
   write(key: string, data: Buffer, opts?: WriteOptions): Promise<{ etag?: string }>

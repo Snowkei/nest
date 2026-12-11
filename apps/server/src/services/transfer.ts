@@ -198,7 +198,19 @@ export function restoreBackup(
   const local = buildSnapshot(db, userId)
   const collections = mergeRecords(local.collections, snapshot.collections)
   const bookmarks = mergeRecords(local.bookmarks, snapshot.bookmarks)
-  applySnapshot(db, userId, { ...local, collections: collections.merged, bookmarks: bookmarks.merged })
+  const navProfiles = mergeRecords(local.navProfiles, snapshot.navProfiles)
+  const settingsMap = new Map(local.settings.map((item) => [item.key, item]))
+  for (const item of snapshot.settings) {
+    const current = settingsMap.get(item.key)
+    if (!current || String(item.updatedAt) > String(current.updatedAt)) settingsMap.set(item.key, item)
+  }
+  applySnapshot(db, userId, {
+    ...local,
+    collections: collections.merged,
+    bookmarks: bookmarks.merged,
+    navProfiles: navProfiles.merged,
+    settings: [...settingsMap.values()],
+  })
   let count = 0
   if (backup.settings && settings) {
     for (const [key, value] of Object.entries(backup.settings)) {

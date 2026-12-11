@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Check,
   Cloud,
+  Compass,
   Copy,
+  Image as ImageIcon,
+  LayoutGrid,
   Download,
   FileJson,
   FileText,
@@ -24,15 +27,19 @@ import { Badge, Button, Field, Input, Segmented, Switch, useToast } from '../com
 import { cn } from '../lib/format'
 import { api } from '../lib/api'
 import { formatDate, relativeTime } from '../lib/format'
-import { invalidateAll, useMe, useSettings, useSyncState } from '../lib/queries'
+import { invalidateAll, useCollections, useMe, useNavProfiles, useSettings, useSyncState } from '../lib/queries'
 import { useQueryClient } from '@tanstack/react-query'
 import { useUI } from '../store/ui'
+import { useNav } from '../store/nav'
+import { buildTree, flattenTree, type NavProfileConfig } from '@nest/core'
+import { CheckRow, Modal } from '../components/ui'
 import type { ThemeMode } from '../lib/theme'
 
-type Tab = 'appearance' | 'data' | 'sync' | 'account' | 'about'
+type Tab = 'appearance' | 'nav' | 'data' | 'sync' | 'account' | 'about'
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: 'appearance', label: '外观', icon: <Palette className="h-4 w-4" /> },
+  { id: 'nav', label: '导航页', icon: <Compass className="h-4 w-4" /> },
   { id: 'data', label: '数据', icon: <HardDrive className="h-4 w-4" /> },
   { id: 'sync', label: '同步', icon: <Cloud className="h-4 w-4" /> },
   { id: 'account', label: '账号', icon: <UserRound className="h-4 w-4" /> },
@@ -68,6 +75,7 @@ export function SettingsPage() {
       </div>
 
       {tab === 'appearance' ? <AppearancePanel /> : null}
+      {tab === 'nav' ? <NavPanel /> : null}
       {tab === 'data' ? <DataPanel /> : null}
       {tab === 'sync' ? <SyncPanel /> : null}
       {tab === 'account' ? <AccountPanel /> : null}
@@ -171,6 +179,369 @@ function AppearancePanel() {
       </Panel>
     </div>
   )
+}
+
+
+function NavPanel() {
+  const { data: profiles, isLoading } = useNavProfiles()
+  const { data: collections } = useCollections()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const activeId = useNav((s) => s.activeProfileId)
+  const setActive = useNav((s) => s.setActiveProfile)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [draft, setDraft] = useState<{ name: string; config: NavProfileConfig } | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const current = useMemo(
+    () => (profiles ?? []).find((profile) => profile.id === (selectedId ?? activeId)) ?? (profiles ?? [])[0] ?? null,
+    [profiles, selectedId, activeId],
+  )
+
+  useEffect(() => {
+    if (!current) {
+      setDraft(null)
+      return
+    }
+    setDraft({ name: current.name, config: structuredClone(current.config) })
+  }, [current])
+
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: ['nav-profiles'] })
+  }
+
+  const create = async () => {
+    setBusy('create')
+    try {
+      const result = await api.createNavProfile({
+        name: `配置${(profiles?.length ?? 0) + 1}`,
+        config: { groups: [], background: { type: 'none', color: '#f3efe6', url: '', overlay: 35, blur: 0 } },
+      })
+      await refresh()
+      setSelectedId(result.profile.id)
+      setActive(result.profile.id)
+      toast('导航配置已创建')
+    } catch (error) {
+      toast((error as Error).message || '创建失败', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const save = async () => {
+    if (!current || !draft) return
+    setBusy('save')
+    try {
+      await api.updateNavProfile(current.id, { name: draft.name, config: draft.config })
+      await refresh()
+      toast('导航配置已保存')
+    } catch (error) {
+      toast((error as Error).message || '保存失败', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const duplicate = async () => {
+    if (!current) return
+    setBusy('dup')
+    try {
+      const result = await api.duplicateNavProfile(current.id)
+      await refresh()
+      setSelectedId(result.profile.id)
+      toast('已复制一份配置')
+    } catch (error) {
+      toast((error as Error).message || '复制失败', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const remove = async () => {
+    if (!deleting) return
+    setBusy('del')
+    try {
+      await api.deleteNavProfile(deleting.id)
+      if (activeId === deleting.id) setActive(null)
+      setSelectedId(null)
+      await refresh()
+      toast('导航配置已删除')
+    } catch (error) {
+      toast((error as Error).message || '删除失败', 'error')
+    } finally {
+      setBusy(null)
+      setDeleting(null)
+    }
+  }
+
+  const upload = async (file: File) => {
+    if (!draft) return
+    if (file.size > 8 * 1024 * 1024) {
+      toast('图片不能超过 8MB', 'error')
+      return
+    }
+    setBusy('upload')
+    try {
+      const data = await fileToBase64(file)
+      const result = await api.uploadBackground(data)
+      setDraft((prev) =>
+        prev
+          ? { ...prev, config: { ...prev.config, background: { ...prev.config.background, type: 'image', url: result.url } } }
+          : prev,
+      )
+      toast('背景图已上传，记得保存配置')
+    } catch (error) {
+      toast((error as Error).message || '上传失败', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const groups = useMemo(() => {
+    const folders = (collections?.items ?? []).filter((c) => c.kind !== 'smart' && !c.deletedAt)
+    return flattenTree(buildTree(folders))
+  }, [collections])
+
+  if (isLoading) {
+    return <div className="flex h-40 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted" /></div>
+  }
+
+  return (
+    <div className="space-y-4">
+      <Panel title="导航配置" description="一套配置可以藏起一些分组、换个背景，适合工作、家庭或不同设备使用；配置会随云同步一起走。">
+        <div className="flex flex-wrap items-center gap-2">
+          {(profiles ?? []).map((profile) => (
+            <button
+              key={profile.id}
+              onClick={() => setSelectedId(profile.id)}
+              className={cn(
+                'flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] transition',
+                current?.id === profile.id ? 'border-accent/40 bg-accent-soft font-medium text-accent' : 'border-line bg-surface text-muted hover:text-ink',
+              )}
+            >
+              {profile.name}
+              {profile.id === activeId ? <Check className="h-3 w-3" /> : null}
+            </button>
+          ))}
+          <Button variant="secondary" size="sm" onClick={create} disabled={busy !== null}>
+            <Sparkles className="h-3.5 w-3.5" /> 新建配置
+          </Button>
+        </div>
+
+        {!current || !draft ? (
+          <p className="mt-4 rounded-xl border border-dashed border-line px-4 py-6 text-center text-[12px] text-muted">
+            还没有导航配置。建一个「配置一」，之后就能在导航页顶部切换它。
+          </p>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <Field label="配置名称" className="min-w-[220px] flex-1">
+                <Input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+              </Field>
+              <Button variant="secondary" size="sm" onClick={() => setActive(current.id)} disabled={current.id === activeId}>
+                {current.id === activeId ? <Check className="h-4 w-4" /> : <Compass className="h-4 w-4" />}
+                {current.id === activeId ? '正在使用' : '设为当前'}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={duplicate} disabled={busy !== null}>
+                <Copy className="h-4 w-4" /> 复制
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setDeleting({ id: current.id, name: current.name })} disabled={busy !== null}>
+                <Trash2 className="h-4 w-4" /> 删除
+              </Button>
+            </div>
+
+            <div className="rounded-2xl border border-line/70 p-3.5">
+              <div className="mb-2 flex items-center gap-1.5 text-[12.5px] font-medium"><LayoutGrid className="h-4 w-4 text-accent" /> 显示哪些分组</div>
+              <p className="mb-2 text-[11px] text-muted">不勾选则显示全部；勾选后只显示选中的根分组（子分组会一起带出来）。</p>
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {groups.map((node: { id: string; name: string; icon?: string | null; depth: number }) => (
+                  <CheckRow
+                    key={node.id}
+                    checked={draft.config.groups.includes(node.id)}
+                    onChange={(next) =>
+                      setDraft({
+                        ...draft,
+                        config: {
+                          ...draft.config,
+                          groups: next
+                            ? [...draft.config.groups, node.id]
+                            : draft.config.groups.filter((id) => id !== node.id),
+                        },
+                      })
+                    }
+                  >
+                    <span style={{ paddingLeft: node.depth * 12 }} className="truncate text-[12px]">
+                      {node.icon} {node.name}
+                    </span>
+                  </CheckRow>
+                ))}
+                {groups.length === 0 ? <p className="text-[11.5px] text-muted">还没有分组。</p> : null}
+              </div>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {(
+                [
+                  ['showStats', '统计卡片'],
+                  ['showPinned', '置顶'],
+                  ['showRadar', '会员雷达'],
+                  ['showRecent', '最近收藏'],
+                  ['showSmart', '智能分组'],
+                  ['showUngrouped', '未分组'],
+                ] as const
+              ).map(([key, label]) => (
+                <div key={key} className="flex items-center justify-between rounded-xl border border-line/70 px-3 py-2 text-[12px]">
+                  {label}
+                  <Switch
+                    checked={Boolean(draft.config[key])}
+                    onChange={(value) => setDraft({ ...draft, config: { ...draft.config, [key]: value } })}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="每行卡片数">
+                <Segmented
+                  value={String(draft.config.columns)}
+                  onChange={(value) => setDraft({ ...draft, config: { ...draft.config, columns: Number(value) as 2 | 3 | 4 } })}
+                  options={[
+                    { value: '2', label: '2 列' },
+                    { value: '3', label: '3 列' },
+                    { value: '4', label: '4 列' },
+                  ]}
+                />
+              </Field>
+              <Field label="问候语备注" hint="显示在问候语后面，留空使用默认">
+                <Input
+                  placeholder="今天从哪里出发？"
+                  value={draft.config.note}
+                  onChange={(event) => setDraft({ ...draft, config: { ...draft.config, note: event.target.value } })}
+                />
+              </Field>
+            </div>
+
+            <div className="rounded-2xl border border-line/70 p-3.5">
+              <div className="mb-2 flex items-center gap-1.5 text-[12.5px] font-medium"><ImageIcon className="h-4 w-4 text-accent" /> 背景</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Segmented
+                  value={draft.config.background.type}
+                  onChange={(value) =>
+                    setDraft({
+                      ...draft,
+                      config: { ...draft.config, background: { ...draft.config.background, type: value as 'none' | 'color' | 'image' } },
+                    })
+                  }
+                  options={[
+                    { value: 'none', label: '无' },
+                    { value: 'color', label: '纯色' },
+                    { value: 'image', label: '图片' },
+                  ]}
+                />
+                {draft.config.background.type === 'color' ? (
+                  <input
+                    type="color"
+                    value={draft.config.background.color}
+                    onChange={(event) =>
+                      setDraft({ ...draft, config: { ...draft.config, background: { ...draft.config.background, color: event.target.value } } })
+                    }
+                    className="h-8 w-10 cursor-pointer rounded-lg border border-line bg-transparent p-0.5"
+                  />
+                ) : null}
+                {draft.config.background.type === 'image' ? (
+                  <>
+                    <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()} disabled={busy !== null}>
+                      {busy === 'upload' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />} 上传图片
+                    </Button>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                      className="hidden"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0]
+                        if (file) void upload(file)
+                        event.target.value = ''
+                      }}
+                    />
+                    {draft.config.background.url ? (
+                      <img src={draft.config.background.url} alt="" className="h-9 w-16 rounded-lg object-cover" />
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+              {draft.config.background.type !== 'none' ? (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <Field label={`遮罩 ${draft.config.background.overlay}%`} hint="调高会让文字更清楚">
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={draft.config.background.overlay}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          config: {
+                            ...draft.config,
+                            background: { ...draft.config.background, overlay: Number(event.target.value) },
+                          },
+                        })
+                      }
+                      className="w-full accent-[hsl(var(--accent))]"
+                    />
+                  </Field>
+                  <Field label={`模糊 ${draft.config.background.blur}px`}>
+                    <input
+                      type="range"
+                      min={0}
+                      max={24}
+                      value={draft.config.background.blur}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          config: {
+                            ...draft.config,
+                            background: { ...draft.config.background, blur: Number(event.target.value) },
+                          },
+                        })
+                      }
+                      className="w-full accent-[hsl(var(--accent))]"
+                    />
+                  </Field>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button variant="primary" onClick={save} disabled={busy !== null}>
+                {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} 保存配置
+              </Button>
+              <span className="text-[11px] text-muted">保存后回到导航页即可看到效果。</span>
+            </div>
+          </div>
+        )}
+      </Panel>
+
+      <Modal open={Boolean(deleting)} onClose={() => setDeleting(null)} title="删除导航配置" description="只删除这套视图配置，不会动收藏和分组。">
+        <p className="text-[12.5px] text-muted">确定删除「{deleting?.name}」吗？</p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => setDeleting(null)}>取消</Button>
+          <Button variant="danger" onClick={remove} disabled={busy !== null}>删除</Button>
+        </div>
+      </Modal>
+    </div>
+  )
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result ?? ''))
+    reader.onerror = () => reject(new Error('读取图片失败'))
+    reader.readAsDataURL(file)
+  })
 }
 
 function DataPanel() {
@@ -289,7 +660,7 @@ function SyncPanel() {
   const qc = useQueryClient()
   const [form, setForm] = useState({
     enabled: false,
-    kind: 'folder' as 'folder' | 'webdav' | 's3',
+    kind: 'folder' as 'folder' | 'webdav' | 's3' | 'github',
     intervalMinutes: 30,
     folderPath: '',
     webdavUrl: '',
@@ -301,6 +672,11 @@ function SyncPanel() {
     s3AccessKeyId: '',
     s3Secret: '',
     s3PathStyle: true,
+    githubOwner: '',
+    githubRepo: '',
+    githubPath: 'nest/sync.json',
+    githubBranch: 'main',
+    githubToken: '',
     passphrase: '',
   })
   const [busy, setBusy] = useState<string | null>(null)
@@ -323,6 +699,11 @@ function SyncPanel() {
       s3AccessKeyId: config.s3.accessKeyId,
       s3Secret: '',
       s3PathStyle: config.s3.pathStyle,
+      githubOwner: config.github.owner,
+      githubRepo: config.github.repo,
+      githubPath: config.github.path,
+      githubBranch: config.github.branch,
+      githubToken: '',
       passphrase: '',
     })
     setRuns(state.runs)
@@ -342,6 +723,13 @@ function SyncPanel() {
       pathStyle: form.s3PathStyle,
       ...(form.s3Secret ? { secretAccessKey: form.s3Secret } : {}),
     },
+    github: {
+      owner: form.githubOwner,
+      repo: form.githubRepo,
+      path: form.githubPath,
+      branch: form.githubBranch,
+      ...(form.githubToken ? { token: form.githubToken } : {}),
+    },
     ...(form.passphrase ? { passphrase: form.passphrase } : {}),
   })
 
@@ -350,7 +738,7 @@ function SyncPanel() {
     try {
       await api.saveSync(patch())
       await qc.invalidateQueries({ queryKey: ['sync'] })
-      setForm((prev) => ({ ...prev, webdavPassword: '', s3Secret: '', passphrase: '' }))
+      setForm((prev) => ({ ...prev, webdavPassword: '', s3Secret: '', githubToken: '', passphrase: '' }))
       toast('同步设置已保存')
     } catch (error) {
       toast((error as Error).message || '保存失败', 'error')
@@ -393,7 +781,7 @@ function SyncPanel() {
     <div className="space-y-4">
       <Panel
         title="云同步"
-        description="把一份快照放在 WebDAV、S3 或本地目录里，多台设备通过它对齐收藏。"
+        description="把一份快照放在 WebDAV、S3、GitHub 或本地目录里，多台设备通过它对齐收藏；导航配置和外观设置也会一起同步。"
       >
         <div className="flex items-center justify-between rounded-xl bg-ink/[0.025] px-3 py-2.5 dark:bg-white/[0.03]">
           <div className="flex items-center gap-2 text-[12.5px]">
@@ -411,6 +799,7 @@ function SyncPanel() {
               options={[
                 { value: 'webdav', label: 'WebDAV' },
                 { value: 's3', label: 'S3' },
+                { value: 'github', label: 'GitHub' },
                 { value: 'folder', label: '本地目录' },
               ]}
             />
@@ -459,6 +848,29 @@ function SyncPanel() {
                   <span className="text-[12px] text-muted">{form.s3PathStyle ? '已开启' : '未开启'}</span>
                 </div>
               </Field>
+            </div>
+          ) : null}
+
+          {form.kind === 'github' ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Owner" hint="用户名或组织名">
+                <Input placeholder="Snowkei" value={form.githubOwner} onChange={(event) => setForm((prev) => ({ ...prev, githubOwner: event.target.value }))} />
+              </Field>
+              <Field label="仓库">
+                <Input placeholder="nest-sync" value={form.githubRepo} onChange={(event) => setForm((prev) => ({ ...prev, githubRepo: event.target.value }))} />
+              </Field>
+              <Field label="文件路径">
+                <Input placeholder="nest/sync.json" value={form.githubPath} onChange={(event) => setForm((prev) => ({ ...prev, githubPath: event.target.value }))} />
+              </Field>
+              <Field label="分支">
+                <Input placeholder="main" value={form.githubBranch} onChange={(event) => setForm((prev) => ({ ...prev, githubBranch: event.target.value }))} />
+              </Field>
+              <Field label="Token" className="sm:col-span-2" hint={state?.config.github.hasToken ? '已保存，留空则不修改' : '建议单独建一个只对同步仓库有 contents 读写权限的 fine-grained token'}>
+                <Input type="password" placeholder={state?.config.github.hasToken ? '••••••' : 'github_pat_…'} value={form.githubToken} onChange={(event) => setForm((prev) => ({ ...prev, githubToken: event.target.value }))} />
+              </Field>
+              <p className="text-[11px] leading-relaxed text-muted sm:col-span-2">
+                工作原理：把快照写到仓库里的一个 JSON 文件。仓库本身可以是私有的，记得别把 Token 提交进任何代码。
+              </p>
             </div>
           ) : null}
 

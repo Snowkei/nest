@@ -3,6 +3,8 @@ import type {
   Bookmark,
   Collection,
   CollectionWithCount,
+  NavProfile,
+  NavProfileConfig,
   Page,
   Stats,
   SyncConfig,
@@ -56,6 +58,9 @@ export interface CollectionInput {
   view?: 'grid' | 'list'
   rules?: unknown
   parentId?: string | null
+  coverUrl?: string | null
+  accent?: string | null
+  showInNav?: boolean
 }
 
 export class ApiError extends Error {
@@ -288,6 +293,55 @@ export class NestClient {
 
   syncRuns() {
     return this.request<{ runs: SyncRun[] }>('GET', '/sync/runs')
+  }
+
+  navProfiles() {
+    return this.request<{ items: NavProfile[] }>('GET', '/nav-profiles')
+  }
+
+  createNavProfile(input: { name?: string; config?: Partial<NavProfileConfig> }) {
+    return this.request<{ profile: NavProfile }>('POST', '/nav-profiles', input)
+  }
+
+  updateNavProfile(id: string, input: { name?: string; config?: Partial<NavProfileConfig>; position?: number }) {
+    return this.request<{ profile: NavProfile }>('PATCH', `/nav-profiles/${id}`, input)
+  }
+
+  deleteNavProfile(id: string) {
+    return this.request<{ ok: boolean }>('DELETE', `/nav-profiles/${id}`)
+  }
+
+  duplicateNavProfile(id: string) {
+    return this.request<{ profile: NavProfile }>('POST', `/nav-profiles/${id}/duplicate`)
+  }
+
+  uploadBackground(data: string) {
+    return this.request<{ url: string; hash: string; bytes: number }>('POST', '/uploads', { data })
+  }
+
+  organizePreview(params: { scope?: 'ungrouped' | 'all'; minSize?: number } = {}) {
+    return this.request<{
+      clusters: {
+        key: string
+        kind: 'tag' | 'domain'
+        label: string
+        icon: string
+        count: number
+        bookmarkIds: string[]
+        sampleTitles: string[]
+        existingCollectionId: string | null
+      }[]
+      scanned: number
+      ungrouped: number
+    }>('GET', `/organize/preview${buildQuery(params as Record<string, unknown>)}`)
+  }
+
+  organizeApply(clusters: Record<string, unknown>[]) {
+    return this.request<{ created: number; reused: number; moved: number; collections: Collection[] }>(
+      'POST',
+      '/organize/apply',
+      { clusters },
+    )
   }
 
   health() {

@@ -1,10 +1,11 @@
-import type { Bookmark, Collection } from '@nest/core'
+import type { Bookmark, Collection, NavProfile, SettingRecord } from '@nest/core'
 import type { DB } from '../db'
-import { getDomain } from '@nest/core'
+import { getDomain, nowIso } from '@nest/core'
 import { getTagsOf, replaceTags, rowToBookmark, type BookmarkRow } from './bookmarks'
 import { rowToCollection, type CollectionRow } from './collections'
+import { rowToNavProfile, type NavProfileRow } from './nav-profiles'
 
-export const SNAPSHOT_VERSION = 1
+export const SNAPSHOT_VERSION = 2
 
 export interface Snapshot {
   app: 'nest'
@@ -12,6 +13,8 @@ export interface Snapshot {
   exportedAt: string
   collections: Collection[]
   bookmarks: Bookmark[]
+  navProfiles: NavProfile[]
+  settings: SettingRecord[]
 }
 
 export function buildSnapshot(db: DB, userId: string): Snapshot {
@@ -33,12 +36,28 @@ export function buildSnapshot(db: DB, userId: string): Snapshot {
     list.push(row.tag)
     tagMap.set(row.bookmark_id, list)
   }
+  const navRows = db
+    .prepare('SELECT * FROM nav_profiles WHERE user_id = ? ORDER BY position ASC')
+    .all(userId) as unknown as NavProfileRow[]
+  const settingRows = db
+    .prepare('SELECT key, value, updated_at FROM settings WHERE user_id = ? ORDER BY key ASC')
+    .all(userId) as { key: string; value: string; updated_at: string }[]
   return {
     app: 'nest',
     schemaVersion: SNAPSHOT_VERSION,
-    exportedAt: new Date().toISOString(),
+    exportedAt: nowIso(),
     collections: collectionRows.map(rowToCollection),
     bookmarks: bookmarkRows.map((row) => rowToBookmark(row, tagMap.get(row.id) ?? [])),
+    navProfiles: navRows.map(rowToNavProfile),
+    settings: settingRows.map((row) => {
+      let value: unknown = row.value
+      try {
+        value = JSON.parse(row.value)
+      } catch {
+        /* keep raw */
+      }
+      return { key: row.key, value, updatedAt: row.updated_at }
+    }),
   }
 }
 
@@ -60,9 +79,11 @@ export function parseSnapshot(raw: Buffer | string): Snapshot {
   return {
     app: 'nest',
     schemaVersion: Number(snapshot.schemaVersion ?? 1),
-    exportedAt: snapshot.exportedAt ?? new Date().toISOString(),
+    exportedAt: snapshot.exportedAt ?? nowIso(),
     collections: snapshot.collections.slice(0, 100_000),
     bookmarks: snapshot.bookmarks.slice(0, 500_000),
+    navProfiles: Array.isArray(snapshot.navProfiles) ? snapshot.navProfiles.slice(0, 500) : [],
+    settings: Array.isArray(snapshot.settings) ? snapshot.settings.slice(0, 500) : [],
   }
 }
 
@@ -70,12 +91,13 @@ function upsertCollection(db: DB, userId: string, item: Collection): void {
   const parentId = item.parentId ?? null
   db.prepare(
     `INSERT INTO collections
-      (id, user_id, parent_id, name, description, icon, color, kind, sort, view, rules, position,
-       created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, user_id, parent_id, name, description, icon, color, cover_url, accent, show_in_nav,
+       kind, sort, view, rules, position, created_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        parent_id=excluded.parent_id, name=excluded.name, description=excluded.description,
-       icon=excluded.icon, color=excluded.color, kind=excluded.kind, sort=excluded.sort, view=excluded.view,
+       icon=excluded.icon, color=excluded.color, cover_url=excluded.cover_url, accent=excluded.accent,
+       show_in_nav=excluded.show_in_nav, kind=excluded.kind, sort=excluded.sort, view=excluded.view,
        rules=excluded.rules, position=excluded.position, updated_at=excluded.updated_at, deleted_at=excluded.deleted_at
      WHERE collections.user_id = excluded.user_id`,
   ).run(
@@ -86,13 +108,16 @@ function upsertCollection(db: DB, userId: string, item: Collection): void {
     String(item.description ?? '').slice(0, 500),
     item.icon ?? null,
     item.color ?? null,
+    item.coverUrl ?? null,
+    item.accent ?? null,
+    item.showInNav === false ? 0 : 1,
     item.kind === 'smart' ? 'smart' : 'folder',
     item.sort ?? 'manual',
     item.view ?? 'grid',
     JSON.stringify(item.rules ?? { match: 'all', rules: [] }),
     Number(item.position ?? 0),
-    item.createdAt ?? new Date().toISOString(),
-    item.updatedAt ?? new Date().toISOString(),
+    item.createdAt ?? nowIso(),
+    item.updatedAt ?? nowIso(),
     item.deletedAt ?? null,
   )
 }
@@ -126,16 +151,14 @@ function upsertBookmark(db: DB, userId: string, item: Bookmark): void {
     item.pinned ? 1 : 0,
     Number(item.visitCount ?? 0),
     item.lastVisitedAt ?? null,
-    item.createdAt ?? new Date().toISOString(),
-    item.updatedAt ?? new Date().toISOString(),
+    item.createdAt ?? nowIso(),
+    item.updatedAt ?? nowIso(),
     item.deletedAt ?? null,
   )
   replaceTags(db, userId, item.id, tags)
-  if (item.deletedAt) {
-    db.prepare('DELETE FROM bookmark_fts WHERE bookmark_id = ?').run(item.id)
-  } else {
+  db.prepare('DELETE FROM bookmark_fts WHERE bookmark_id = ?').run(item.id)
+  if (!item.deletedAt) {
     const row = db.prepare('SELECT * FROM bookmarks WHERE id = ?').get(item.id) as unknown as BookmarkRow
-    db.prepare('DELETE FROM bookmark_fts WHERE bookmark_id = ?').run(item.id)
     db.prepare('INSERT INTO bookmark_fts (bookmark_id, title, description, url, tags) VALUES (?, ?, ?, ?, ?)').run(
       item.id,
       row.title,
@@ -144,6 +167,34 @@ function upsertBookmark(db: DB, userId: string, item: Bookmark): void {
       tags.join(' '),
     )
   }
+}
+
+function upsertNavProfile(db: DB, userId: string, item: NavProfile): void {
+  db.prepare(
+    `INSERT INTO nav_profiles (id, user_id, name, config, position, created_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name=excluded.name, config=excluded.config, position=excluded.position,
+       updated_at=excluded.updated_at, deleted_at=excluded.deleted_at
+     WHERE nav_profiles.user_id = excluded.user_id`,
+  ).run(
+    item.id,
+    userId,
+    String(item.name ?? '导航页').slice(0, 48),
+    JSON.stringify(item.config ?? {}),
+    Number(item.position ?? 0),
+    item.createdAt ?? nowIso(),
+    item.updatedAt ?? nowIso(),
+    item.deletedAt ?? null,
+  )
+}
+
+function upsertSetting(db: DB, userId: string, item: SettingRecord): void {
+  const now = nowIso()
+  db.prepare(
+    `INSERT INTO settings (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+  ).run(userId, item.key, JSON.stringify(item.value ?? null), item.updatedAt ?? now)
 }
 
 export function applySnapshot(db: DB, userId: string, snapshot: Snapshot): { added: number; updated: number } {
@@ -162,6 +213,15 @@ export function applySnapshot(db: DB, userId: string, snapshot: Snapshot): { add
       upsertBookmark(db, userId, { ...bookmark, domain: bookmark.domain || getDomain(bookmark.url) })
       if (exists) updated++
       else added++
+    }
+    for (const profile of snapshot.navProfiles ?? []) {
+      const exists = db.prepare('SELECT id FROM nav_profiles WHERE id = ? AND user_id = ?').get(profile.id, userId)
+      upsertNavProfile(db, userId, profile)
+      if (exists) updated++
+      else added++
+    }
+    for (const setting of snapshot.settings ?? []) {
+      upsertSetting(db, userId, setting)
     }
     db.exec('COMMIT')
     return { added, updated }

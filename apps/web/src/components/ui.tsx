@@ -397,9 +397,33 @@ export function MenuItem({
   )
 }
 
-export function CheckRow({ checked, children }: { checked: boolean; children: ReactNode }) {
+export function CheckRow({
+  checked,
+  onChange,
+  children,
+}: {
+  checked: boolean
+  onChange?: (next: boolean) => void
+  children: ReactNode
+}) {
   return (
-    <div className="flex items-center gap-2 text-[13px] text-ink">
+    <div
+      role={onChange ? 'checkbox' : undefined}
+      aria-checked={onChange ? checked : undefined}
+      tabIndex={onChange ? 0 : undefined}
+      onClick={onChange ? () => onChange(!checked) : undefined}
+      onKeyDown={
+        onChange
+          ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onChange(!checked)
+              }
+            }
+          : undefined
+      }
+      className={cn('flex items-center gap-2 text-[13px] text-ink', onChange && 'cursor-pointer select-none')}
+    >
       <span
         className={cn(
           'flex h-4 w-4 items-center justify-center rounded border',

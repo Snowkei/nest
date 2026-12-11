@@ -3,6 +3,7 @@ import type { DB } from '../db'
 import type { AppConfig } from '../config'
 import type { IconService } from '../services/icons'
 import type { SyncService } from '../services/sync'
+import type { UploadService } from '../services/uploads'
 import { requireAuth, sendError } from '../security'
 
 export interface RouteDeps {
@@ -10,6 +11,7 @@ export interface RouteDeps {
   config: AppConfig
   icons: IconService
   sync: SyncService
+  uploads?: UploadService
 }
 
 export function guard(

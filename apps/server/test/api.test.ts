@@ -154,6 +154,89 @@ describe('api', () => {
     expect(second.json.run.updated).toBe(0)
   })
 
+  it('导航配置可创建、修改，并随快照同步', async () => {
+    const created = await call('POST', '/api/nav-profiles', {
+      name: '配置一',
+      config: { groups: [], columns: 3, background: { type: 'color', color: '#223344' } },
+    })
+    expect(created.status).toBe(201)
+    expect(created.json.profile.name).toBe('配置一')
+    expect(created.json.profile.config.columns).toBe(3)
+
+    const updated = await call('PATCH', `/api/nav-profiles/${created.json.profile.id}`, {
+      name: '工作台',
+      config: { showRadar: false, note: '专注做事' },
+    })
+    expect(updated.json.profile.name).toBe('工作台')
+    expect(updated.json.profile.config.showRadar).toBe(false)
+    expect(updated.json.profile.config.note).toBe('专注做事')
+
+    const list = await call('GET', '/api/nav-profiles')
+    expect(list.json.items.length).toBeGreaterThanOrEqual(1)
+
+    const dup = await call('POST', `/api/nav-profiles/${created.json.profile.id}/duplicate`)
+    expect(dup.json.profile.name).toContain('副本')
+
+    const removed = await call('DELETE', `/api/nav-profiles/${dup.json.profile.id}`)
+    expect(removed.json.ok).toBe(true)
+  })
+
+  it('分组可保存封面、强调色与导航页可见性', async () => {
+    const created = await call('POST', '/api/collections', {
+      name: '影音',
+      icon: '🎬',
+      coverUrl: '/api/uploads/demo.png',
+      accent: '#aa3311',
+      showInNav: false,
+    })
+    expect(created.status).toBe(201)
+    expect(created.json.collection.accent).toBe('#aa3311')
+    expect(created.json.collection.showInNav).toBe(false)
+    const list = await call('GET', '/api/collections')
+    const found = list.json.items.find((item: { id: string }) => item.id === created.json.collection.id)
+    expect(found.coverUrl).toBe('/api/uploads/demo.png')
+    expect(found.showInNav).toBe(false)
+  })
+
+  it('智能整理能生成建议并按标签归档', async () => {
+    await call('POST', '/api/bookmarks', { url: 'https://a.example.com/1', title: 'A1', tags: ['整理标签'] })
+    await call('POST', '/api/bookmarks', { url: 'https://a.example.com/2', title: 'A2', tags: ['整理标签'] })
+    const preview = await call('GET', '/api/organize/preview?scope=all')
+    expect(preview.status).toBe(200)
+    const cluster = preview.json.clusters.find((item: { label: string }) => item.label === '整理标签')
+    expect(cluster).toBeTruthy()
+
+    const applied = await call('POST', '/api/organize/apply', {
+      clusters: [{ name: '整理标签', icon: '🏷️', bookmarkIds: cluster.bookmarkIds }],
+    })
+    expect(applied.status).toBe(200)
+    expect(applied.json.moved).toBeGreaterThanOrEqual(2)
+  })
+
+  it('背景图上传后可读取', async () => {
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const saved = await call('POST', '/api/uploads', { data: png })
+    expect(saved.status).toBe(201)
+    expect(saved.json.url.startsWith('/api/uploads/')).toBe(true)
+    const file = await bundle.app.inject({ method: 'GET', url: saved.json.url })
+    expect(file.statusCode).toBe(200)
+    expect(file.headers['content-type']).toContain('image/png')
+  })
+
+  it('同步快照带上了导航配置与设置', async () => {
+    await call('PUT', '/api/settings', { key: 'ui.view', value: 'list' })
+    const folder = path.join(dataDir, 'sync-v2')
+    await call('PUT', '/api/sync', { kind: 'folder', enabled: true, folder: { path: folder } })
+    const run = await call('POST', '/api/sync/run')
+    expect(run.json.run.ok).toBe(true)
+    const backup = await call('GET', '/api/export?format=json')
+    const snapshot = backup.json
+    expect(Array.isArray(snapshot.navProfiles)).toBe(true)
+    expect(snapshot.navProfiles.length).toBeGreaterThanOrEqual(1)
+    expect(snapshot.settings.some((item: { key: string }) => item.key === 'ui.view')).toBe(true)
+  })
+
   it('API Token 可调用且撤销后失效', async () => {
     const created = await call('POST', '/api/auth/tokens', { name: 'ci' })
     const token = created.json.token as string

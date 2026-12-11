@@ -11,11 +11,15 @@ import { cleanupSessions } from './auth'
 import { assertSameOrigin } from './security'
 import { IconService } from './services/icons'
 import { SyncService } from './services/sync'
+import { UploadService } from './services/uploads'
 import { authRoutes } from './routes/auth'
 import { bookmarkRoutes } from './routes/bookmarks'
 import { collectionRoutes } from './routes/collections'
 import { iconRoutes } from './routes/icons'
 import { syncRoutes } from './routes/sync'
+import { navProfileRoutes } from './routes/nav-profiles'
+import { organizeRoutes } from './routes/organize'
+import { uploadRoutes } from './routes/uploads'
 import { transferRoutes } from './routes/transfer'
 import type { RouteDeps } from './routes/shared'
 
@@ -24,6 +28,7 @@ export interface AppBundle {
   db: DB
   icons: IconService
   sync: SyncService
+  uploads: UploadService
   config: AppConfig
 }
 
@@ -32,7 +37,8 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<AppB
   const db = openDb(config.dbFile)
   const icons = new IconService(db)
   const sync = new SyncService(db, config)
-  const deps: RouteDeps = { db, config, icons, sync }
+  const uploads = new UploadService(config)
+  const deps: RouteDeps = { db, config, icons, sync, uploads }
 
   const app = Fastify({
     logger: { level: config.logLevel },
@@ -74,6 +80,9 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<AppB
   await app.register(iconRoutes(deps), { prefix: '/api' })
   await app.register(transferRoutes(deps), { prefix: '/api' })
   await app.register(syncRoutes(deps), { prefix: '/api' })
+  await app.register(navProfileRoutes(deps), { prefix: '/api' })
+  await app.register(organizeRoutes(deps), { prefix: '/api' })
+  await app.register(uploadRoutes(deps), { prefix: '/api' })
 
   if (existsSync(config.webDist)) {
     await app.register(fastifyStatic, {
@@ -132,5 +141,5 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<AppB
     for (const timer of timers) clearInterval(timer)
   })
 
-  return { app, db, icons, sync, config }
+  return { app, db, icons, sync, uploads, config }
 }

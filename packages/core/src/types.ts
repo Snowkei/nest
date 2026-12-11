@@ -90,6 +90,12 @@ export interface Collection {
   icon: string | null
   /** 十六进制颜色，null 表示自动 */
   color: string | null
+  /** 分组封面图（/api/uploads/... 或外链），显示在导航页分组标题处 */
+  coverUrl: string | null
+  /** 导航页强调色，null 表示跟随主题 */
+  accent: string | null
+  /** 是否出现在导航页 */
+  showInNav: boolean
   kind: CollectionKind
   sort: SortMode
   view: ViewMode
@@ -165,7 +171,7 @@ export interface User {
   createdAt: string
 }
 
-export type SyncAdapterKind = 'folder' | 'webdav' | 's3'
+export type SyncAdapterKind = 'folder' | 'webdav' | 's3' | 'github'
 
 export interface SyncConfig {
   kind: SyncAdapterKind
@@ -180,6 +186,13 @@ export interface SyncConfig {
     accessKeyId: string
     pathStyle: boolean
     hasSecret: boolean
+  }
+  github: {
+    owner: string
+    repo: string
+    path: string
+    branch: string
+    hasToken: boolean
   }
   hasPassphrase: boolean
   lastSyncAt: string | null
@@ -204,3 +217,49 @@ export interface SyncState {
   busy: boolean
 }
 
+
+/** 导航页背景：纯色，或一张上传的图片 */
+export interface NavBackground {
+  type: 'none' | 'color' | 'image'
+  color: string
+  /** 图片地址（/api/uploads/xxx 或外链） */
+  url: string
+  /** 遮罩强度 0-100 */
+  overlay: number
+  /** 模糊像素 0-24 */
+  blur: number
+}
+
+/** 一套导航页配置：显示哪些分组、哪些区块、背景长什么样。 */
+export interface NavProfileConfig {
+  /** 要展示的根分组；空数组表示全部 */
+  groups: ID[]
+  showStats: boolean
+  showPinned: boolean
+  showRadar: boolean
+  showRecent: boolean
+  showSmart: boolean
+  showUngrouped: boolean
+  /** 卡片列数，桌面端 */
+  columns: 2 | 3 | 4
+  background: NavBackground
+  note: string
+}
+
+export interface NavProfile {
+  id: ID
+  userId: ID
+  name: string
+  config: NavProfileConfig
+  position: number
+  createdAt: string
+  updatedAt: string
+  deletedAt: string | null
+}
+
+/** 同步快照里的设置项（键值 + 更新时间，用于 LWW 合并） */
+export interface SettingRecord {
+  key: string
+  value: unknown
+  updatedAt: string
+}
