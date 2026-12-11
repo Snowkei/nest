@@ -239,6 +239,7 @@ export interface NavProfileConfig {
   groups: ID[]
   /** 要展示的规则分组（智能分组）；空数组表示全部 */
   smartIds: ID[]
+  showFolders: boolean
   showStats: boolean
   showPinned: boolean
   showRadar: boolean

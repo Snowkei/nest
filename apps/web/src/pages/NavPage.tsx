@@ -31,6 +31,7 @@ import { useQueryClient } from '@tanstack/react-query'
 const FALLBACK: NavProfileConfig = {
   groups: [],
   smartIds: [],
+  showFolders: true,
   showStats: true,
   showPinned: true,
   showRadar: true,
@@ -315,7 +316,7 @@ export function NavPage() {
         </Section>
       ) : null}
 
-      {treeWithItems.length === 0 && smartLists.length === 0 && ungrouped.length === 0 ? (
+      {(!config.showFolders || treeWithItems.length === 0) && smartLists.length === 0 && ungrouped.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-line bg-surface/60 px-5 py-10 text-center">
           <p className="text-[13px] text-ink">这套配置选中的分组里暂时没有收藏</p>
           <p className="mt-1.5 text-[11.5px] text-muted">
@@ -324,7 +325,7 @@ export function NavPage() {
         </div>
       ) : null}
 
-      {treeWithItems.map((node) => {
+      {(config.showFolders ? treeWithItems : []).map((node) => {
         const items = byCollection.get(node.id) ?? []
         const collapsed = collapsedSections.includes(node.id)
         return (

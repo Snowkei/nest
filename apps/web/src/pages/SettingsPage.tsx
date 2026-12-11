@@ -528,6 +528,7 @@ function NavPanel() {
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {(
                 [
+                  ['showFolders', '实体分组'],
                   ['showStats', '统计卡片'],
                   ['showPinned', '置顶'],
                   ['showRadar', '会员雷达'],

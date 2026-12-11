@@ -17,6 +17,7 @@ export interface NavProfileRow {
 export const DEFAULT_NAV_CONFIG: NavProfileConfig = {
   groups: [],
   smartIds: [],
+  showFolders: true,
   showStats: true,
   showPinned: true,
   showRadar: true,
@@ -48,6 +49,7 @@ export function normalizeNavConfig(input: unknown): NavProfileConfig {
   return {
     groups,
     smartIds,
+    showFolders: raw.showFolders !== false,
     showStats: raw.showStats !== false,
     showPinned: raw.showPinned !== false,
     showRadar: raw.showRadar !== false,

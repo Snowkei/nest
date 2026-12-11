@@ -57,3 +57,22 @@ server {
 - **写操作 403 `bad_origin`**：同上，Origin 校验失败。
 - **上传背景图失败**：Cloudflare 免费版请求体上限 100MB，Nest 本身限制 8MB，一般不受影响。
 - **同步**：Cloudflare 只负责转发，同步仍然走你配置的 WebDAV / S3 / GitHub；也可以把 `./data` 定期备份到 R2。
+
+## 路线 B：Cloudflare Workers（D1 + R2）
+
+仓库里另有一个完整的 Workers 版本（`apps/worker`），不依赖 NAS，直接跑在 Cloudflare 边缘：
+
+- 数据库：D1（SQLite），自动建表
+- 图标与背景图：R2
+- 前端：Workers Assets（复用 `apps/web/dist`）
+- 同步：GitHub / WebDAV / S3
+
+部署命令见 `apps/worker/README.md`。与本文的 Tunnel 方案的区别：
+
+| | Tunnel + 自托管 | Workers |
+| --- | --- | --- |
+| 数据位置 | 你的 NAS | Cloudflare D1/R2 |
+| 是否需要常开设备 | 是 | 否 |
+| 全文搜索 | FTS5 | LIKE |
+| 本地文件夹同步 | ✅ | ❌ |
+| 成本 | 电费 | 免费额度内通常为 0 |
