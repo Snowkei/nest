@@ -1,0 +1,31 @@
+{
+  "name": "nest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nest — 把喜欢的网站，收进一个巢。A self-hosted, cross-platform bookmark home.",
+  "license": "MIT",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "dev:server": "pnpm --filter @nest/server dev",
+    "dev:web": "pnpm --filter @nest/web dev",
+    "build": "pnpm --filter @nest/web build && pnpm --filter @nest/server build",
+    "start": "pnpm --filter @nest/server start",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "check": "pnpm typecheck && pnpm test",
+    "build:extension": "pnpm --filter @nest/extension package"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "prettier": "^3.10.2",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

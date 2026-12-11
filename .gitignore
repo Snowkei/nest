@@ -1,0 +1,17 @@
+node_modules/
+dist/
+dist-ssr/
+*.local
+.env
+.env.*
+!.env.example
+data/
+.DS_Store
+*.log
+coverage/
+.vite/
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+.pnpm-store/
+chrome-profile/
+.playwright/

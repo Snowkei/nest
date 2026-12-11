@@ -1,0 +1,156 @@
+# Nest · 巢
+
+> 把喜欢的网站，收进一个巢。一个自托管、跨端、安静好用的书签与收藏夹。
+
+Nest 是给「自己的 NAS」准备的书签产品：浏览器里随手收，导航页上一眼找得到，分组、标签、会员到期提醒、多端同步和导入导出都在一套数据里。没有账号体系绑定，没有云端订阅，数据只在自己的机器上。
+
+![导航页](docs/screenshots/nav.png)
+
+## 为什么是 Nest
+
+| | Raindrop | Linkwarden | floccus | **Nest** |
+| --- | --- | --- | --- | --- |
+| 自托管 | ✗ | ✓（依赖 Postgres + Meilisearch） | ✓ | **✓ 单容器 + SQLite** |
+| 多端 | 全平台 App | Web / 扩展 | 浏览器间同步书签 | **Web（响应式）+ 浏览器扩展 + PWA** |
+| 分组与检索 | 强 | 中 | 无 | **层级分组 + 标签 + FTS5 搜索语法** |
+| 会员/订阅到期 | 无 | 无 | 无 | **内置：到账日、到期日、金额、自动提醒** |
+| 同步 | 云 | 自建 | WebDAV / S3 | **WebDAV / S3 / 本地文件夹，端到端加密可选** |
+| 导入浏览器书签 | ✓ | ✓ | 原生 | **Netscape HTML 导入 + 导出，JSON 备份** |
+
+Nest 不试图做「网页存档」「AI 摘要」「团队协作」——那些交给更专门的工具。它把「收藏、归置、找回、记得续费」这四件事做扎实。
+
+## 功能
+
+- **导航页**：问候语、统计卡、置顶、会员雷达、按分组铺开的收藏、最近收藏、未分组收件箱。
+- **书签库**：网格/列表两种密度，服务端分页，按分组（含子分组）、标签、会员状态筛选，六种排序。
+- **分组**：无限层级、拖拽排序、每组的图标（emoji）、颜色、描述；智能分组按规则自动聚合（最近添加、30 天内到期、已过期、未分组、置顶）。
+- **会员/账号**：每个网址可记录用户名、套餐、状态、开通日、到期日、金额、币种、周期、自动续费、备注和自定义字段；导航页会提前 30 天提醒，过期标红。
+- **搜索**：标题/描述/网址/标签全文（SQLite FTS5 trigram），支持 `#标签`、`tag:`、`site:github.com`、`in:分组`、`is:pinned` 语法，中文短词自动回退 LIKE。
+- **图标**：抓取页面 `<link rel=icon>`，逐级回退 `/favicon.ico` 与 DuckDuckGo/Google 服务；带 SSRF 防护、大小与类型校验、本地缓存与 90 天清理。
+- **导入导出**：浏览器 Netscape HTML（Chrome/Edge/Firefox/Safari/Raindrop 都能导出）、Nest JSON 全量备份与恢复。
+- **同步**：WebDAV、S3（兼容 MinIO/R2/B2/七牛等 S3 协议）、本地文件夹；单快照 + 记录级 LWW + 墓碑 + 条件写 + 锁文件；可选口令端到端加密（AES-256-GCM）。
+- **多端**：响应式 Web（手机浏览器可用）、PWA 可安装、Chrome/Edge MV3 扩展（弹窗收藏、右键收藏、快捷键）。
+- **认证**：scrypt 密码、会话 Cookie、`nest_` API Token、登录限速、写操作 Origin 校验；密钥文件与数据同目录，备份即迁移。
+
+## 快速开始（Docker，推荐）
+
+```bash
+git clone https://github.com/Snowkei/nest.git
+cd nest
+docker compose up -d --build
+```
+
+打开 `http://<NAS-IP>:8787`，第一个注册的账号即为管理员。数据保存在 `./data`（SQLite + 图标 + 密钥），备份这个目录即可搬家。
+
+也可以直接用镜像：
+
+```bash
+docker run -d --name nest -p 8787:8787 \
+  -v /path/to/nest-data:/data \
+  -e TZ=Asia/Shanghai \
+  ghcr.io/snowkei/nest:latest
+```
+
+环境变量：
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `NEST_PORT` | `8787` | 监听端口 |
+| `NEST_DATA_DIR` | `/data` | 数据目录（数据库、图标、密钥、备份） |
+| `NEST_PUBLIC_ORIGIN` | 空 | 反代后的对外地址，例如 `https://nest.example.com` |
+| `NEST_SECURE_COOKIES` | `0` | 走 HTTPS 时设为 `1` |
+| `NEST_SESSION_DAYS` | `30` | 登录保持天数 |
+| `NEST_TRUST_PROXY` | `1` | 是否信任反代头 |
+| `NEST_LOG_LEVEL` | `info` | 日志级别 |
+
+### 反向代理
+
+Nginx 示例：
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:8787;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+启用 HTTPS 后把 `NEST_SECURE_COOKIES=1`，并建议设置 `NEST_PUBLIC_ORIGIN`。
+
+## 浏览器扩展
+
+1. `chrome://extensions` → 打开开发者模式 → 「加载已解压的扩展程序」→ 选择 `apps/extension`。
+2. 在 Nest「设置 → 账号 → API Token」创建 Token，填进扩展设置。
+3. 点图标收藏当前页，或右键页面/链接收藏；快捷键 `Alt+Shift+N`。
+
+![扩展](docs/screenshots/extension.png)
+
+打包分发：`pnpm --filter @nest/extension package` 生成 `dist/nest-extension-0.1.0.zip`。
+Firefox 的 MV3 适配（`background.scripts` + `browser.*`）在路线图里。
+
+## 同步怎么配
+
+在「设置 → 同步」里选一种：
+
+- **本地文件夹**：填容器内可写的绝对路径（配合挂载），适合 Syncthing/Nextcloud 客户端再往外同步。
+- **WebDAV**：Nextcloud、坚果云、群晖 WebDAV 等，填地址、账号、密码和远端目录。
+- **S3**：填 Endpoint、Region、Bucket、Access Key、Secret、路径；支持 MinIO、Cloudflare R2、Backblaze B2 等。
+
+所有端共用 `nest/sync.json` 一个快照文件，写入前会做 `If-Match` 条件写，避免多端并发覆盖；合并以记录为单位取更新时间较新者，删除通过墓碑传播。需要更强隐私时设置「同步口令」，快照会在上传前用口令派生的密钥加密（口令丢失无法恢复，请自行保管）。
+
+也可以完全不用自动同步：手动导出 JSON 备份、在另一台机器恢复；或导出 Netscape HTML 再导入浏览器。
+
+## 本地开发
+
+要求 Node ≥ 22.5（用到内置 `node:sqlite`）与 pnpm 11。
+
+```bash
+pnpm install
+pnpm dev          # 同时起 server(8787) 与 web(5173，代理 /api)
+pnpm build        # 构建 Web 与 Server
+pnpm typecheck
+pnpm test         # core / server / web 的单元与集成测试
+```
+
+目录：
+
+```
+apps/
+  server/       Fastify 5 + node:sqlite，图标抓取、同步、导入导出
+  web/          React 19 + Vite + Tailwind，响应式 SPA / PWA
+  extension/    纯 JS 的 MV3 扩展，无需构建
+packages/
+  core/         领域模型、URL 规范化、搜索语法、分组、导入导出、合并
+  sdk/          类型化 HTTP 客户端（Web 与未来桌面/移动端共用）
+docs/
+  RESEARCH.md   竞品与方向调研
+  ARCHITECTURE.md 数据模型、API、同步协议、安全设计
+```
+
+## 技术栈
+
+- 服务端：Fastify 5、`node:sqlite`（零原生依赖）、FTS5 trigram、`node-html-parser`、AWS SigV4 手写实现。
+- 前端：React 19、Vite 8、TypeScript 5.9、Tailwind 3.4、TanStack Query、Zustand、dnd-kit、lucide-react。
+- 设计：暖纸色 + 松绿 + 琥珀，衬线标题与无衬线正文，明暗双主题，移动端底部弹层。
+- 测试：Vitest（core 15 项、server 6 项集成、web 3 项），GitHub Actions 跑 typecheck + build + test。
+
+## Roadmap
+
+- [ ] Firefox 扩展构建与上架
+- [ ] 浏览器书签双向同步（floccus 兼容的 WebDAV 布局）
+- [ ] 桌面端（Tauri）与移动端（Capacitor）壳
+- [ ] 分组拖拽排序的触摸端优化
+- [ ] 图标代理缓存与本地化（离线内网可用）
+- [ ] 多用户权限与分享链接
+
+## 安全
+
+- 密码 scrypt（N=16384, r=8, p=1），会话令牌只存哈希；API Token 同样只存 SHA-256。
+- 图标抓取拒绝私网、回环、链路本地与云元数据地址，逐跳校验重定向，限时 8s、3 跳、3MB。
+- 同步凭据与端到端口令用服务端密钥（`data/secret.key`，0600）加密后落库。
+- 发现安全问题请发邮件到 `security@example.com`，不要公开开 issue。
+
+## License
+
+MIT © Snowkei

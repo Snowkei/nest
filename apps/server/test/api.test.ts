@@ -1,0 +1,177 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { buildApp, type AppBundle } from '../src/app'
+
+let bundle: AppBundle
+let dataDir: string
+let cookie = ''
+
+async function call(method: string, url: string, body?: unknown) {
+  const response = await bundle.app.inject({
+    method: method as never,
+    url,
+    headers: cookie ? { cookie } : {},
+    payload: body as never,
+  })
+  return { status: response.statusCode, json: response.body ? response.json() : null, headers: response.headers }
+}
+
+beforeAll(async () => {
+  dataDir = mkdtempSync(path.join(tmpdir(), 'nest-test-'))
+  bundle = await buildApp({
+    dataDir,
+    dbFile: path.join(dataDir, 'nest.db'),
+    keyFile: path.join(dataDir, 'secret.key'),
+    backupDir: path.join(dataDir, 'backups'),
+    publicOrigin: null,
+    logLevel: 'silent',
+  })
+})
+
+afterAll(async () => {
+  await bundle.app.close()
+  bundle.db.close()
+  rmSync(dataDir, { recursive: true, force: true })
+})
+
+describe('api', () => {
+  it('健康检查与首次注册', async () => {
+    const health = await call('GET', '/api/health')
+    expect(health.status).toBe(200)
+    expect(health.json.name).toBe('nest')
+
+    const register = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { username: 'tester', password: 'nesttest123', displayName: '测试' },
+    })
+    expect(register.statusCode).toBe(201)
+    const raw = register.headers['set-cookie']
+    const header = Array.isArray(raw) ? raw[0] : String(raw)
+    cookie = header.split(';')[0]
+    expect(cookie.startsWith('nest_session=')).toBe(true)
+
+    const second = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { username: 'another', password: 'nesttest123' },
+    })
+    expect(second.statusCode).toBe(403)
+  })
+
+  it('未登录会被挡住', async () => {
+    const response = await bundle.app.inject({ method: 'GET', url: '/api/bookmarks' })
+    expect(response.statusCode).toBe(401)
+  })
+
+  it('分组与收藏的增删改查', async () => {
+    const created = await call('POST', '/api/collections', { name: '工具箱', icon: '🧰' })
+    expect(created.status).toBe(201)
+    const collectionId = created.json.collection.id
+
+    const bookmark = await call('POST', '/api/bookmarks', {
+      url: 'github.com/Snowkei/nest?utm_source=test',
+      title: 'Nest',
+      collectionId,
+      tags: ['代码', '开源'],
+      account: { username: 'fish', plan: 'Plus', expiresAt: '2027-01-05', amount: 96, currency: 'CNY', cycle: 'yearly' },
+    })
+    expect(bookmark.status).toBe(201)
+    expect(bookmark.json.created).toBe(true)
+    expect(bookmark.json.bookmark.url).toBe('https://github.com/Snowkei/nest')
+    expect(bookmark.json.bookmark.account.status).toBe('active')
+
+    const duplicate = await call('POST', '/api/bookmarks', { url: 'https://github.com/Snowkei/nest', tags: ['新标签'] })
+    expect(duplicate.status).toBe(200)
+    expect(duplicate.json.created).toBe(false)
+    expect(duplicate.json.bookmark.tags).toEqual(expect.arrayContaining(['代码', '新标签']))
+
+    const list = await call('GET', '/api/bookmarks?q=Nest')
+    expect(list.json.total).toBe(1)
+
+    const filtered = await call('GET', '/api/bookmarks?account=active')
+    expect(filtered.json.total).toBe(1)
+
+    const stats = await call('GET', '/api/stats')
+    expect(stats.json.bookmarks).toBe(1)
+    expect(stats.json.expiring).toBeGreaterThanOrEqual(1)
+  })
+
+  it('导入 Netscape HTML 并导出', async () => {
+    const html = `<DL><p><DT><H3>导入组</H3><DL><p>
+      <DT><A HREF="https://example.com/">Example</A>
+      <DT><A HREF="https://news.ycombinator.com/">HN</A>
+    </DL><p></DL>`
+    const imported = await call('POST', '/api/import', { data: html, filename: 'bookmarks.html' })
+    expect(imported.status).toBe(200)
+    expect(imported.json.bookmarks).toBe(2)
+
+    const exported = await bundle.app.inject({ method: 'GET', url: '/api/export?format=html', headers: { cookie } })
+    expect(exported.statusCode).toBe(200)
+    expect(exported.body).toContain('Example')
+    expect(exported.body).toContain('NETSCAPE-Bookmark-file-1')
+  })
+
+  it('回收站、恢复与批量操作', async () => {
+    const list = await call('GET', '/api/bookmarks')
+    const target = list.json.items[0]
+    const removed = await call('DELETE', `/api/bookmarks/${target.id}`)
+    expect(removed.status).toBe(200)
+
+    const inTrash = await call('GET', '/api/bookmarks?trash=true')
+    expect(inTrash.json.items.some((item: { id: string }) => item.id === target.id)).toBe(true)
+    const normal = await call('GET', '/api/bookmarks')
+    expect(normal.json.items.some((item: { id: string }) => item.id === target.id)).toBe(false)
+
+    const restored = await call('POST', `/api/bookmarks/${target.id}/restore`)
+    expect(restored.status).toBe(200)
+    const after = await call('GET', '/api/bookmarks')
+    expect(after.json.items.some((item: { id: string }) => item.id === target.id)).toBe(true)
+
+    const bulk = await call('POST', '/api/bookmarks/bulk', {
+      ids: [target.id],
+      action: { type: 'tag', add: ['批量'] },
+    })
+    expect(bulk.status).toBe(200)
+    const tagged = await call('GET', '/api/bookmarks?tag=批量')
+    expect(tagged.json.total).toBeGreaterThanOrEqual(1)
+  })
+
+  it('文件夹同步可写可读，二次合并幂等', async () => {
+    const folder = path.join(dataDir, 'sync')
+    const saved = await call('PUT', '/api/sync', { kind: 'folder', enabled: true, folder: { path: folder } })
+    expect(saved.status).toBe(200)
+
+    const first = await call('POST', '/api/sync/run')
+    expect(first.status).toBe(200)
+    expect(first.json.run.ok).toBe(true)
+
+    const second = await call('POST', '/api/sync/run')
+    expect(second.json.run.ok).toBe(true)
+    expect(second.json.run.added).toBe(0)
+    expect(second.json.run.updated).toBe(0)
+  })
+
+  it('API Token 可调用且撤销后失效', async () => {
+    const created = await call('POST', '/api/auth/tokens', { name: 'ci' })
+    const token = created.json.token as string
+    expect(token.startsWith('nest_')).toBe(true)
+
+    const withToken = await bundle.app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+    })
+    expect(withToken.statusCode).toBe(200)
+
+    await call('DELETE', `/api/auth/tokens/${created.json.id}`)
+    const after = await bundle.app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${token}` },
+    })
+    expect(after.statusCode).toBe(401)
+  })
+})

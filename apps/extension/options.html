@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nest 扩展设置</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="head">
+        <img src="icons/icon-48.png" alt="" />
+        <div>
+          <h1>Nest 扩展设置</h1>
+          <p>连上你自己的 Nest，就能在任何一个网页上按一下收藏。</p>
+        </div>
+      </header>
+
+      <section class="card">
+        <h2>服务器</h2>
+        <label class="field">
+          <span>Nest 地址</span>
+          <input id="server-url" type="url" placeholder="例如 http://192.168.31.129:8787" autocomplete="off" />
+          <small>本机就是 http://127.0.0.1:8787；局域网用 NAS 的地址，手机上也一样。</small>
+        </label>
+        <label class="field">
+          <span>API Token</span>
+          <input id="token" type="password" placeholder="nest_..." autocomplete="off" />
+          <small>在 Nest 网页版的「设置 → 账号 → API Token」里创建，只显示一次。</small>
+        </label>
+        <div class="row">
+          <button id="test" class="btn ghost">测试连接</button>
+          <span id="status" class="status"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>收藏习惯</h2>
+        <label class="field">
+          <span>默认分组</span>
+          <select id="collection"><option value="">未分组</option></select>
+        </label>
+        <label class="field">
+          <span>默认标签</span>
+          <input id="tags" type="text" placeholder="例如：稍后读 灵感" autocomplete="off" />
+        </label>
+        <label class="check">
+          <input id="open-after-save" type="checkbox" />
+          <span>保存后自动关闭弹窗</span>
+        </label>
+      </section>
+
+      <div class="actions">
+        <button id="save" class="btn primary">保存设置</button>
+        <button id="open-web" class="btn ghost">打开 Nest</button>
+      </div>
+
+      <p class="hint">
+        提示：在任意网页按 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> 也能快速收藏；右键页面或链接同样可以。
+      </p>
+    </div>
+    <script src="api.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

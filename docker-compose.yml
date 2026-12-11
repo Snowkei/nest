@@ -1,0 +1,21 @@
+services:
+  nest:
+    build: .
+    image: nest:0.1.0
+    container_name: nest
+    restart: unless-stopped
+    ports:
+      - '8787:8787'
+    volumes:
+      - ./data:/data
+    environment:
+      # 用 HTTPS 反代时设为 1，让会话 Cookie 带上 Secure
+      NEST_SECURE_COOKIES: '0'
+      # 反代后的对外地址，用于校验写操作的 Origin
+      # NEST_PUBLIC_ORIGIN: https://nest.example.com
+      TZ: Asia/Shanghai
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8787/api/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3

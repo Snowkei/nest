@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>收藏到 Nest</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="brand">
+      <img src="icons/icon-48.png" alt="" class="brand-logo" />
+      <div class="brand-text">
+        <strong>Nest · 巢</strong>
+        <span id="server-line">正在连接…</span>
+      </div>
+      <button id="open-options" class="icon-btn" title="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+        </svg>
+      </button>
+    </header>
+
+    <main id="app">
+      <section id="setup" class="panel hidden">
+        <p class="panel-title">还差一步</p>
+        <p class="muted">
+          先在 Nest 网页版的「设置 → 账号」里创建一个 API Token，再把它填进插件设置。
+        </p>
+        <button id="setup-open" class="btn primary">去填写地址与 Token</button>
+      </section>
+
+      <section id="saving" class="panel hidden">
+        <div class="page-card">
+          <img id="page-icon" class="page-icon" alt="" />
+          <div class="page-meta">
+            <p id="page-title" class="page-title"></p>
+            <p id="page-host" class="page-host"></p>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>分组</span>
+          <select id="collection"></select>
+        </label>
+
+        <label class="field">
+          <span>标签</span>
+          <input id="tags" type="text" placeholder="用空格分隔，例如：设计 工具" />
+        </label>
+
+        <label class="field">
+          <span>备注</span>
+          <input id="description" type="text" placeholder="可选，一句话提醒自己" />
+        </label>
+
+        <div class="account-box">
+          <label class="check">
+            <input id="account-toggle" type="checkbox" />
+            <span>记录会员 / 账号信息</span>
+          </label>
+          <div id="account-fields" class="account-fields hidden">
+            <input id="account-username" type="text" placeholder="用户名 / 邮箱" />
+            <input id="account-plan" type="text" placeholder="会员套餐，例如 Plus" />
+            <input id="account-expires" type="date" title="到期日期" />
+          </div>
+        </div>
+
+        <label class="check subtle">
+          <input id="pinned" type="checkbox" />
+          <span>置顶到导航页</span>
+        </label>
+
+        <p id="message" class="message hidden"></p>
+        <button id="save" class="btn primary big">收进巢里</button>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <button id="open-panel" class="link">打开 Nest</button>
+      <span>·</span>
+      <button id="open-library" class="link">书签库</button>
+    </footer>
+
+    <script src="api.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
