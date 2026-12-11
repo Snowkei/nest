@@ -35,6 +35,7 @@ export function CollectionEditor({
   const [coverUrl, setCoverUrl] = useState<string | null>(null)
   const [accent, setAccent] = useState<string | null>(null)
   const [showInNav, setShowInNav] = useState(true)
+  const [shared, setShared] = useState(false)
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const coverRef = useRef<HTMLInputElement>(null)
@@ -51,6 +52,7 @@ export function CollectionEditor({
     setCoverUrl(collection?.coverUrl ?? null)
     setAccent(collection?.accent ?? null)
     setShowInNav(collection?.showInNav !== false)
+    setShared(Boolean(collection?.shared))
     const presetId = SMART_PRESETS.find((item) =>
       JSON.stringify(item.rules) === JSON.stringify(collection?.rules ?? null),
     )?.id
@@ -81,6 +83,7 @@ export function CollectionEditor({
       coverUrl,
       accent,
       showInNav,
+      shared,
       kind,
       rules: kind === 'smart' ? chosen?.rules : { match: 'all' as const, rules: [] },
     }
@@ -234,6 +237,13 @@ export function CollectionEditor({
             <div className="flex items-center justify-between rounded-xl border border-line/70 px-3 py-2 text-[12.5px]">
               在左侧边栏和导航页显示这个分组
               <Switch checked={showInNav} onChange={setShowInNav} />
+            </div>
+            <div className="flex items-center justify-between rounded-xl border border-line/70 px-3 py-2 text-[12.5px]">
+              <span>
+                分享给成员
+                <span className="ml-1.5 text-[11px] text-muted">成员只能查看，不能修改</span>
+              </span>
+              <Switch checked={shared} onChange={setShared} />
             </div>
           </>
         ) : (

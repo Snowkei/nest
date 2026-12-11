@@ -63,7 +63,7 @@ export function CommandPalette({ open, onClose, onAdd }: { open: boolean; onClos
     const base: Action[] = [
       { id: 'add', label: '收藏新网址', hint: '把当前页面或网址收进巢里', icon: <Plus className="h-4 w-4" />, run: () => { if (onAdd) onAdd(); else { onClose(); go('/library') } } },
       { id: 'nav', label: '打开导航页', hint: '常去的网站与会员状态', icon: <Compass className="h-4 w-4" />, run: () => go('/') },
-      { id: 'library', label: '打开书签库', hint: '全部收藏与分组', icon: <Library className="h-4 w-4" />, run: () => go('/library') },
+      { id: 'library', label: '打开收藏夹', hint: '全部收藏与分组', icon: <Library className="h-4 w-4" />, run: () => go('/library') },
       { id: 'trash', label: '回收站', hint: '找回误删的收藏', icon: <Trash2 className="h-4 w-4" />, run: () => go('/trash') },
       { id: 'settings', label: '设置与同步', hint: '外观、云同步、导入导出', icon: <Settings className="h-4 w-4" />, run: () => go('/settings') },
     ]

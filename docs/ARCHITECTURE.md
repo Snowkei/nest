@@ -275,3 +275,12 @@ src/
 - 注册策略：实例无用户时始终允许（创建管理员）；之后由管理员在「设置 → 账号 → 新成员」打开 `auth.allowRegistration`，关闭时 `POST /api/auth/register` 返回 403。
 - `GET /api/meta` 是公开端点，返回 `{ app, version, hasUsers, registrationOpen, collections }`，登录页据此决定是否显示「创建账号」。
 - 数据隔离沿用以 `user_id` 为边界的查询与写入；设置分两类：外观/同步等按用户存储，注册开关以 `getSharedSetting` 读取最新一份，仅管理员可写。
+
+
+## 0.3.0 · 分组规则、可见性与 Cloudflare
+
+- **分组规则 JSON**：`packages/core/src/rules.ts` 定义 `RuleBundle` 与 `parseRuleBundles`，兼容数组 / `{bundles}` / 单包。服务端 `POST /api/rules/import`（`apply` 决定是否建实体分组并移动收藏）、`GET /api/rules/export`。规则分组复用 `collections.kind='smart'` 与 `rules` 字段，因此自动进入快照 v2 同步。
+- **按配置选规则**：`NavProfileConfig.smartIds` 记录该配置要展示的规则分组；空数组表示全部；`apply` 生成的规则分组默认 `showInNav=false`，避免与实体分组重复。
+- **可见性（管理员控制）**：`collections.shared` 标记「分享给成员」。成员的分组列表与书签查询采用 `b.user_id = ? OR b.collection_id IN (SELECT id FROM collections WHERE shared = 1)`；写操作仍按 `user_id` 收紧，成员对共享内容只读；快照同步包含 `shared`。
+- **Cloudflare**：`deploy/cloudflare/docker-compose.yml` + `docs/CLOUDFLARE.md` 走 Cloudflare Tunnel；Workers/Pages 不能直接承载服务端（依赖 `node:sqlite` 与文件系统），文档中已说明。
+- **命名**：「书签库」统一改为「收藏夹」；收藏夹页增加返回上一页按钮。

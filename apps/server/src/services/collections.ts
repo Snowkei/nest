@@ -13,6 +13,7 @@ export interface CollectionRow {
   cover_url: string | null
   accent: string | null
   show_in_nav: number
+  shared: number
   kind: string
   sort: string
   view: string
@@ -78,6 +79,7 @@ export function rowToCollection(row: CollectionRow): Collection {
     coverUrl: row.cover_url ?? null,
     accent: row.accent ?? null,
     showInNav: row.show_in_nav === 0 ? false : true,
+    shared: (row as unknown as { shared?: number }).shared === 1,
     kind: (KINDS.includes(row.kind as CollectionKind) ? row.kind : 'folder') as CollectionKind,
     sort: (SORTS.includes(row.sort as SortMode) ? row.sort : 'manual') as SortMode,
     view: (VIEWS.includes(row.view as ViewMode) ? row.view : 'grid') as ViewMode,
@@ -87,6 +89,24 @@ export function rowToCollection(row: CollectionRow): Collection {
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,
   }
+}
+
+export function isAdmin(db: DB, userId: string): boolean {
+  const row = db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as { role?: string } | undefined
+  return row?.role === 'admin'
+}
+
+/** 自己能看到的分组：管理员看自己的；成员看自己的 + 管理员分享出来的 */
+export function listCollectionsForUser(db: DB, userId: string): Collection[] {
+  if (isAdmin(db, userId)) return listCollections(db, userId)
+  const rows = db
+    .prepare(
+      `SELECT * FROM collections
+       WHERE deleted_at IS NULL AND (user_id = ? OR shared = 1)
+       ORDER BY position ASC, name ASC`,
+    )
+    .all(userId) as unknown as CollectionRow[]
+  return rows.map(rowToCollection)
 }
 
 export function listCollections(db: DB, userId: string): Collection[] {
@@ -111,6 +131,7 @@ export interface CollectionInput {
   coverUrl?: string | null
   accent?: string | null
   showInNav?: boolean
+  shared?: boolean
   kind?: CollectionKind
   sort?: SortMode
   view?: ViewMode
@@ -148,8 +169,8 @@ export function createCollection(db: DB, userId: string, input: CollectionInput)
     .get(userId, parentId) as { p: number }
   db.prepare(
     `INSERT INTO collections
-      (id, user_id, parent_id, name, description, icon, color, cover_url, accent, show_in_nav, kind, sort, view, rules, position, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, user_id, parent_id, name, description, icon, color, cover_url, accent, show_in_nav, shared, kind, sort, view, rules, position, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     userId,
@@ -161,6 +182,7 @@ export function createCollection(db: DB, userId: string, input: CollectionInput)
     cleanUrl(input.coverUrl),
     cleanColor(input.accent),
     input.showInNav === false ? 0 : 1,
+    input.shared === true ? 1 : 0,
     input.kind === 'smart' ? 'smart' : 'folder',
     SORTS.includes(input.sort as SortMode) ? (input.sort as string) : 'manual',
     VIEWS.includes(input.view as ViewMode) ? (input.view as string) : 'grid',
@@ -183,13 +205,14 @@ export function updateCollection(db: DB, userId: string, id: ID, patch: Collecti
     coverUrl: patch.coverUrl === undefined ? current.coverUrl : cleanUrl(patch.coverUrl),
     accent: patch.accent === undefined ? current.accent : cleanColor(patch.accent),
     showInNav: patch.showInNav === undefined ? current.showInNav : Boolean(patch.showInNav),
+    shared: patch.shared === undefined ? current.shared : Boolean(patch.shared),
     kind: patch.kind ?? current.kind,
     sort: patch.sort ?? current.sort,
     view: patch.view ?? current.view,
     rules: patch.rules === undefined ? current.rules : normalizeRules(patch.rules),
   }
   db.prepare(
-    `UPDATE collections SET name=?, description=?, icon=?, color=?, cover_url=?, accent=?, show_in_nav=?, kind=?, sort=?, view=?, rules=?, updated_at=? WHERE id=? AND user_id=?`,
+    `UPDATE collections SET name=?, description=?, icon=?, color=?, cover_url=?, accent=?, show_in_nav=?, shared=?, kind=?, sort=?, view=?, rules=?, updated_at=? WHERE id=? AND user_id=?`,
   ).run(
     next.name,
     next.description,
@@ -198,6 +221,7 @@ export function updateCollection(db: DB, userId: string, id: ID, patch: Collecti
     next.coverUrl,
     next.accent,
     next.showInNav ? 1 : 0,
+    next.shared ? 1 : 0,
     next.kind === 'smart' ? 'smart' : 'folder',
     SORTS.includes(next.sort) ? next.sort : 'manual',
     VIEWS.includes(next.view) ? next.view : 'grid',
@@ -266,9 +290,13 @@ export function moveCollection(
 
 /** 每个分组（含直接子分组汇总）的书签数。 */
 export function bookmarkCounts(db: DB, userId: string): Map<string | null, number> {
+  const admin = isAdmin(db, userId)
   const rows = db
     .prepare(
-      'SELECT collection_id, COUNT(*) AS n FROM bookmarks WHERE user_id = ? AND deleted_at IS NULL GROUP BY collection_id',
+      admin
+        ? 'SELECT collection_id, COUNT(*) AS n FROM bookmarks WHERE user_id = ? AND deleted_at IS NULL GROUP BY collection_id'
+        : `SELECT b.collection_id AS collection_id, COUNT(*) AS n FROM bookmarks b LEFT JOIN collections c ON c.id = b.collection_id
+           WHERE b.deleted_at IS NULL AND (b.user_id = ? OR c.shared = 1) GROUP BY b.collection_id`,
     )
     .all(userId) as { collection_id: string | null; n: number }[]
   const map = new Map<string | null, number>()

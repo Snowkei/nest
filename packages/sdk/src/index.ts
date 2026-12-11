@@ -61,6 +61,7 @@ export interface CollectionInput {
   coverUrl?: string | null
   accent?: string | null
   showInNav?: boolean
+  shared?: boolean
 }
 
 export class ApiError extends Error {
@@ -334,6 +335,21 @@ export class NestClient {
       scanned: number
       ungrouped: number
     }>('GET', `/organize/preview${buildQuery(params as Record<string, unknown>)}`)
+  }
+
+  importRules(payload: { rules?: unknown; json?: unknown; apply?: boolean }) {
+    return this.request<{
+      ok: boolean
+      bundles: { name: string; id: string; matched: number; reused: boolean }[]
+      errors: string[]
+      created: number
+      updated: number
+      moved: number
+    }>('POST', '/rules/import', payload)
+  }
+
+  exportRules() {
+    return this.request<{ version: number; exportedAt: string; bundles: unknown[] }>('GET', '/rules/export')
   }
 
   organizeApply(clusters: Record<string, unknown>[]) {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  ArrowLeft,
   ArrowDownUp,
   FolderPlus,
   Grid2X2,
@@ -28,6 +29,7 @@ const PAGE_SIZE = 60
 
 export function LibraryPage() {
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const { data: collections } = useCollections()
   const toast = useToast()
   const del = useDeleteBookmark()
@@ -140,7 +142,15 @@ export function LibraryPage() {
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[11.5px] text-muted">
-            <span>书签库</span>
+            <button
+              type="button"
+              onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))}
+              title="返回上一页"
+              className="pressable -ml-1 rounded-full p-1 text-muted hover:bg-ink/[0.05] hover:text-ink"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </button>
+            <span>收藏夹</span>
             <span className="text-muted/40">/</span>
             <span className="truncate">{title}</span>
           </div>

@@ -30,6 +30,7 @@ import { useQueryClient } from '@tanstack/react-query'
 
 const FALLBACK: NavProfileConfig = {
   groups: [],
+  smartIds: [],
   showStats: true,
   showPinned: true,
   showRadar: true,
@@ -116,7 +117,9 @@ export function NavPage() {
 
   const smartLists = useMemo(() => {
     if (!config.showSmart) return []
+    const picked = config.smartIds ?? []
     return smartFolders
+      .filter((collection) => (picked.length === 0 ? collection.showInNav !== false : picked.includes(collection.id)))
       .map((collection) => ({
         collection,
         items: filtered.filter((bookmark) => {
@@ -128,7 +131,7 @@ export function NavPage() {
         }),
       }))
       .filter((entry) => entry.items.length > 0)
-  }, [smartFolders, filtered, config.showSmart])
+  }, [smartFolders, filtered, config.showSmart, config.smartIds])
 
   const ungrouped = byCollection.get('') ?? []
 
@@ -379,7 +382,7 @@ export function NavPage() {
       ) : null}
 
       {config.showRecent ? (
-        <Section title="最近收藏" icon={<Sparkles className="h-4 w-4" />} hint="刚刚收进来的地方" action={{ label: '书签库', to: '/library' }}>
+        <Section title="最近收藏" icon={<Sparkles className="h-4 w-4" />} hint="刚刚收进来的地方" action={{ label: '收藏夹', to: '/library' }}>
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {recent.map((bookmark) => (
               <BookmarkCard

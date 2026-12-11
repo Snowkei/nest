@@ -291,4 +291,81 @@ describe('api', () => {
     })
     expect(after.statusCode).toBe(401)
   })
+
+  it('分组规则可以导入、导出并归类', async () => {
+    const rules = {
+      bundles: [
+        {
+          name: '设计素材',
+          icon: '🎨',
+          match: 'any',
+          rules: [
+            { field: 'tag', op: 'has', value: 'design' },
+            { field: 'domain', op: 'contains', value: 'dribbble.com' },
+          ],
+        },
+        {
+          name: '开发资源',
+          icon: '🧰',
+          rules: [{ field: 'domain', op: 'contains', value: 'github.com' }],
+        },
+      ],
+    }
+    const imported = await call('POST', '/api/rules/import', { rules, apply: true })
+    expect(imported.status).toBe(200)
+    expect(imported.json.ok).toBe(true)
+    expect(imported.json.bundles.map((item: { name: string }) => item.name)).toEqual(['设计素材', '开发资源'])
+    expect(imported.json.moved).toBeGreaterThanOrEqual(1)
+
+    const exported = await call('GET', '/api/rules/export')
+    expect(exported.status).toBe(200)
+    expect(exported.json.bundles.some((item: { name: string }) => item.name === '设计素材')).toBe(true)
+
+    const bad = await call('POST', '/api/rules/import', { rules: { nope: true } })
+    expect(bad.json.errors.length).toBeGreaterThan(0)
+  })
+
+  it('成员只能看到管理员分享的分组，且只读', async () => {
+    await call('PUT', '/api/settings', { key: 'auth.allowRegistration', value: true })
+    const created = await call('POST', '/api/collections', { name: '共享工具箱', shared: true })
+    expect(created.status).toBe(201)
+    const sharedId = created.json.collection.id as string
+    await call('POST', '/api/bookmarks', { url: 'https://shared.example.com/', title: '共享站点', collectionId: sharedId })
+
+    const reg = await bundle.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { username: 'member1', password: 'member12345' },
+    })
+    expect(reg.statusCode).toBe(201)
+    const raw = reg.headers['set-cookie']
+    const memberCookie = (Array.isArray(raw) ? raw[0] : String(raw)).split(';')[0]
+
+    const list = await bundle.app.inject({ method: 'GET', url: '/api/collections', headers: { cookie: memberCookie } })
+    expect(list.statusCode).toBe(200)
+    expect(list.json().items.some((item: { id: string }) => item.id === sharedId)).toBe(true)
+
+    const bookmarks = await bundle.app.inject({ method: 'GET', url: '/api/bookmarks?q=共享', headers: { cookie: memberCookie } })
+    expect(bookmarks.statusCode).toBe(200)
+    expect(bookmarks.json().items.some((item: { title: string }) => item.title === '共享站点')).toBe(true)
+
+    const editCollection = await bundle.app.inject({
+      method: 'PATCH',
+      url: `/api/collections/${sharedId}`,
+      headers: { cookie: memberCookie },
+      payload: { name: '改名失败' },
+    })
+    expect(editCollection.statusCode).toBeGreaterThanOrEqual(400)
+
+    const bookmarkId = bookmarks.json().items[0].id as string
+    const editBookmark = await bundle.app.inject({
+      method: 'PATCH',
+      url: `/api/bookmarks/${bookmarkId}`,
+      headers: { cookie: memberCookie },
+      payload: { title: '改标题失败' },
+    })
+    expect(editBookmark.statusCode).toBeGreaterThanOrEqual(400)
+
+    await call('PUT', '/api/settings', { key: 'auth.allowRegistration', value: false })
+  })
 })

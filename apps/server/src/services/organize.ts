@@ -138,8 +138,8 @@ export function applyOrganize(db: DB, userId: string, clusters: OrganizeApplyInp
           .get(userId, parentId) as { p: number }
         db.prepare(
           `INSERT INTO collections
-            (id, user_id, parent_id, name, description, icon, color, cover_url, accent, show_in_nav, kind, sort, view, rules, position, created_at, updated_at)
-           VALUES (?, ?, ?, ?, '', ?, ?, NULL, NULL, 1, 'folder', 'manual', 'grid', '{"match":"all","rules":[]}', ?, ?, ?)`,
+            (id, user_id, parent_id, name, description, icon, color, cover_url, accent, show_in_nav, shared, kind, sort, view, rules, position, created_at, updated_at)
+           VALUES (?, ?, ?, ?, '', ?, ?, NULL, NULL, 1, 0, 'folder', 'manual', 'grid', '{"match":"all","rules":[]}', ?, ?, ?)`,
         ).run(id, userId, parentId, name, cluster.icon ?? '📁', cluster.color ?? null, Number(max.p ?? 0) + 1, now, now)
         target = {
           id,
@@ -152,6 +152,7 @@ export function applyOrganize(db: DB, userId: string, clusters: OrganizeApplyInp
           coverUrl: null,
           accent: null,
           showInNav: true,
+          shared: false,
           kind: 'folder',
           sort: 'manual',
           view: 'grid',

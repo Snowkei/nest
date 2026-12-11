@@ -31,7 +31,7 @@ import { invalidateAll, useCollections, useMe, useNavProfiles, useSettings, useS
 import { useQueryClient } from '@tanstack/react-query'
 import { useUI } from '../store/ui'
 import { useNav } from '../store/nav'
-import { buildTree, flattenTree, type NavProfileConfig } from '@nest/core'
+import { RULE_BUNDLE_EXAMPLE, buildTree, flattenTree, type NavProfileConfig } from '@nest/core'
 import { CheckRow, Modal } from '../components/ui'
 import type { ThemeMode } from '../lib/theme'
 
@@ -75,7 +75,12 @@ export function SettingsPage() {
       </div>
 
       {tab === 'appearance' ? <AppearancePanel /> : null}
-      {tab === 'nav' ? <NavPanel /> : null}
+      {tab === 'nav' ? (
+        <>
+          <NavPanel />
+          <RulesCard />
+        </>
+      ) : null}
       {tab === 'data' ? <DataPanel /> : null}
       {tab === 'sync' ? <SyncPanel /> : null}
       {tab === 'account' ? <AccountPanel /> : null}
@@ -182,6 +187,114 @@ function AppearancePanel() {
 }
 
 
+
+function RulesCard() {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [text, setText] = useState(() => JSON.stringify(RULE_BUNDLE_EXAMPLE, null, 2))
+  const [busy, setBusy] = useState<string | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const run = async (apply: boolean) => {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      toast('JSON 格式不对，先检查一下括号和引号', 'error')
+      return
+    }
+    setBusy(apply ? 'apply' : 'import')
+    try {
+      const result = await api.importRules({ rules: parsed, apply })
+      await invalidateAll(qc)
+      const names = result.bundles.map((item) => `${item.name}${apply ? `（${item.matched} 条）` : ''}`).join('、')
+      const head = apply ? `已归拢 ${result.moved} 条收藏` : `已导入 ${result.created + result.updated} 个规则分组`
+      toast(result.errors.length ? `${head}；${result.errors[0]}` : `${head}：${names || '（空）'}`)
+    } catch (error) {
+      toast((error as Error).message || '导入失败', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const exportRules = async () => {
+    setBusy('export')
+    try {
+      const result = await api.exportRules()
+      const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' })
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = 'nest-rules.json'
+      link.click()
+      URL.revokeObjectURL(link.href)
+      toast(`已导出 ${result.bundles.length} 个规则分组`)
+    } catch (error) {
+      toast((error as Error).message || '导出失败', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const pickFile = (file: File | undefined) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => setText(String(reader.result ?? ''))
+    reader.readAsText(file)
+  }
+
+  return (
+    <div className="rounded-[20px] border border-line/70 bg-surface p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-display text-[18px] tracking-tight">分组规则</h2>
+          <p className="mt-1 text-[12px] text-muted">
+            一份 JSON 描述「哪些收藏归到哪个分组」。导入后会自动生成规则分组；选择「导入并归类」会同时建好实体分组并把匹配的收藏移进去。
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(event) => pickFile(event.target.files?.[0])}
+          />
+          <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()}>
+            <Upload className="h-4 w-4" /> 选文件
+          </Button>
+          <Button variant="ghost" size="sm" onClick={exportRules} disabled={busy !== null}>
+            <Download className="h-4 w-4" /> 导出
+          </Button>
+        </div>
+      </div>
+
+      <textarea
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        spellCheck={false}
+        rows={11}
+        className="mt-3 w-full resize-y rounded-xl border border-line bg-paper/60 p-3 font-mono text-[11.5px] leading-relaxed outline-none focus:border-accent/50"
+      />
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={() => run(true)} disabled={busy !== null}>
+          <Sparkles className="h-4 w-4" /> 导入并归类
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => run(false)} disabled={busy !== null}>
+          <FileJson className="h-4 w-4" /> 只建规则分组
+        </Button>
+        <button
+          type="button"
+          className="ml-auto text-[11.5px] text-muted underline-offset-2 hover:text-ink hover:underline"
+          onClick={() => setText(JSON.stringify(RULE_BUNDLE_EXAMPLE, null, 2))}
+        >
+          载入示例
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function NavPanel() {
   const { data: profiles, isLoading } = useNavProfiles()
   const { data: collections } = useCollections()
@@ -217,7 +330,7 @@ function NavPanel() {
     try {
       const result = await api.createNavProfile({
         name: `配置${(profiles?.length ?? 0) + 1}`,
-        config: { groups: [], background: { type: 'none', color: '#f3efe6', url: '', overlay: 35, blur: 0 } },
+        config: { groups: [], smartIds: [], background: { type: 'none', color: '#f3efe6', url: '', overlay: 35, blur: 0 } },
       })
       await refresh()
       setSelectedId(result.profile.id)
@@ -378,6 +491,37 @@ function NavPanel() {
                   </CheckRow>
                 ))}
                 {groups.length === 0 ? <p className="text-[11.5px] text-muted">还没有分组。</p> : null}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-line/70 p-3.5">
+              <div className="mb-2 flex items-center gap-1.5 text-[12.5px] font-medium"><Sparkles className="h-4 w-4 text-accent" /> 规则分组（智能整理）</div>
+              <p className="mb-2 text-[11px] text-muted">不勾选则显示全部规则分组；只勾选这套配置想看到的那几个。</p>
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {(collections?.items ?? [])
+                  .filter((item) => item.kind === 'smart' && !item.deletedAt)
+                  .map((item) => (
+                    <CheckRow
+                      key={item.id}
+                      checked={(draft.config.smartIds ?? []).includes(item.id)}
+                      onChange={(next) =>
+                        setDraft({
+                          ...draft,
+                          config: {
+                            ...draft.config,
+                            smartIds: next
+                              ? [...(draft.config.smartIds ?? []), item.id]
+                              : (draft.config.smartIds ?? []).filter((id) => id !== item.id),
+                          },
+                        })
+                      }
+                    >
+                      <span className="truncate text-[12px]">{item.icon} {item.name}</span>
+                    </CheckRow>
+                  ))}
+                {(collections?.items ?? []).filter((item) => item.kind === 'smart').length === 0 ? (
+                  <p className="text-[11.5px] text-muted">还没有规则分组，往下滚动可以导入一份规则。</p>
+                ) : null}
               </div>
             </div>
 

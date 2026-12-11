@@ -1,6 +1,6 @@
 {
   "name": "nest",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Nest — 把喜欢的网站，收进一个巢。A self-hosted, cross-platform bookmark home.",

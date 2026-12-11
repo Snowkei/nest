@@ -1,0 +1,33 @@
+# Cloudflare Tunnel 部署：把 NAS / 家用服务器上的 Nest 通过 Cloudflare 暴露到公网
+#
+# 1. 在 Cloudflare Zero Trust → Networks → Tunnels 新建 tunnel，拿到 token
+# 2. 复制 .env.example 为 .env，填 TUNNEL_TOKEN 与 NEST_HOST
+# 3. docker compose up -d
+#
+# 注意：公网访问务必保持 NEST_SECURE_COOKIES=1，并把 NEST_PUBLIC_ORIGIN 设成你的域名。
+services:
+  nest:
+    image: ghcr.io/snowkei/nest:latest
+    container_name: nest
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+      - NEST_DATA_DIR=/data
+      - NEST_PORT=8787
+      - NEST_SECURE_COOKIES=1
+      - NEST_PUBLIC_ORIGIN=${NEST_PUBLIC_ORIGIN:?set your https origin}
+      - NEST_TRUST_PROXY=true
+    volumes:
+      - ./data:/data
+    expose:
+      - '8787'
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: nest-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:?set your tunnel token}
+    depends_on:
+      - nest

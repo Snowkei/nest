@@ -6,7 +6,7 @@
 
 1. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），右上角打开「开发者模式」。
 2. 点「加载已解压的扩展程序」，选择本目录 `apps/extension`。
-3. 点扩展图标 → 齿轮，填上 Nest 地址（例如 `http://192.168.31.129:8787`）。
+3. 点扩展图标 → 齿轮，填上 Nest 地址（例如 `http://nest.local:8787`）。
 4. 在 Nest 网页版「设置 → 账号 → API Token」里创建一个 Token，粘贴进扩展设置，点「测试连接 → 保存设置」。
 
 > Firefox 109+ 也支持 MV3，但 `background.service_worker` 需要换成 `background.scripts` 并使用 `browser.*` API；本版先以 Chromium 系为准，后续会补 Firefox 构建。

@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS collections (
   cover_url TEXT,
   accent TEXT,
   show_in_nav INTEGER NOT NULL DEFAULT 1,
+  shared INTEGER NOT NULL DEFAULT 0,
   kind TEXT NOT NULL DEFAULT 'folder',
   sort TEXT NOT NULL DEFAULT 'manual',
   view TEXT NOT NULL DEFAULT 'grid',
@@ -182,6 +183,7 @@ function migrate(db: DB): void {
   ensure('collections', 'cover_url', 'TEXT')
   ensure('collections', 'accent', 'TEXT')
   ensure('collections', 'show_in_nav', 'INTEGER NOT NULL DEFAULT 1')
+  ensure('collections', 'shared', 'INTEGER NOT NULL DEFAULT 0')
   ensure('users', 'role', "TEXT NOT NULL DEFAULT 'member'")
   const promoted = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get() as { n: number }
   if (Number(promoted.n) === 0) {

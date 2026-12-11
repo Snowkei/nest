@@ -13,7 +13,7 @@ import {
   urlKey,
 } from '@nest/core'
 import type { DB } from '../db'
-import { getCollection, listCollections, safeJson } from './collections'
+import { getCollection, isAdmin, listCollectionsForUser, safeJson } from './collections'
 
 export interface BookmarkRow {
   id: string
@@ -364,7 +364,7 @@ interface WhereParts {
 const escapeLike = (value: string): string => value.replace(/[\\%_]/g, (m) => `\\${m}`)
 
 function resolveCollectionIds(db: DB, userId: string, value: string, includeChildren: boolean): string[] {
-  const all = listCollections(db, userId)
+  const all = listCollectionsForUser(db, userId)
   const byName = all.filter((c) => c.name.toLowerCase() === value.toLowerCase()).map((c) => c.id)
   const byId = all.some((c) => c.id === value) ? [value] : []
   const base = byId.length ? byId : byName
@@ -374,9 +374,15 @@ function resolveCollectionIds(db: DB, userId: string, value: string, includeChil
   return [...out]
 }
 
+function visibleSql(db: DB, userId: string): string {
+  return isAdmin(db, userId)
+    ? 'b.user_id = ?'
+    : '(b.user_id = ? OR b.collection_id IN (SELECT id FROM collections WHERE shared = 1 AND deleted_at IS NULL))'
+}
+
 function buildWhere(db: DB, userId: string, query: BookmarkQuery): WhereParts {
   const params: (string | number | null)[] = [userId]
-  const clauses: string[] = ['b.user_id = ?']
+  const clauses: string[] = [visibleSql(db, userId)]
   clauses.push(query.trash ? 'b.deleted_at IS NOT NULL' : 'b.deleted_at IS NULL')
 
   if (query.collectionId === 'unsorted') {
@@ -580,7 +586,7 @@ export function listTags(db: DB, userId: string): TagInfo[] {
     .prepare(
       `SELECT t.tag AS tag, COUNT(*) AS n
        FROM bookmark_tags t JOIN bookmarks b ON b.id = t.bookmark_id
-       WHERE t.user_id = ? AND b.deleted_at IS NULL
+       WHERE b.deleted_at IS NULL AND (b.user_id = ? OR b.collection_id IN (SELECT id FROM collections WHERE shared = 1 AND deleted_at IS NULL))
        GROUP BY lower(t.tag)
        ORDER BY n DESC, tag ASC`,
     )
@@ -624,34 +630,39 @@ export function stats(db: DB, userId: string): Stats {
     const row = db.prepare(sql).get(...args) as { n: number }
     return Number(row?.n ?? 0)
   }
-  const bookmarks = one('SELECT COUNT(*) AS n FROM bookmarks WHERE user_id = ? AND deleted_at IS NULL', userId)
-  const collections = one('SELECT COUNT(*) AS n FROM collections WHERE user_id = ? AND deleted_at IS NULL', userId)
+  const vis = visibleSql(db, userId)
+  const params = [userId]
+  const bookmarks = one(`SELECT COUNT(*) AS n FROM bookmarks b WHERE b.deleted_at IS NULL AND ${vis}`, ...params)
+  const collections = one(
+    `SELECT COUNT(*) AS n FROM collections WHERE deleted_at IS NULL AND (user_id = ? OR shared = 1)`,
+    userId,
+  )
   const tags = one(
     `SELECT COUNT(DISTINCT lower(t.tag)) AS n FROM bookmark_tags t JOIN bookmarks b ON b.id = t.bookmark_id
-     WHERE t.user_id = ? AND b.deleted_at IS NULL`,
-    userId,
+     WHERE b.deleted_at IS NULL AND ${vis}`,
+    ...params,
   )
-  const pinned = one('SELECT COUNT(*) AS n FROM bookmarks WHERE user_id = ? AND deleted_at IS NULL AND pinned = 1', userId)
+  const pinned = one(`SELECT COUNT(*) AS n FROM bookmarks b WHERE b.deleted_at IS NULL AND b.pinned = 1 AND ${vis}`, ...params)
   const expiring = one(
-    `SELECT COUNT(*) AS n FROM bookmarks WHERE user_id = ? AND deleted_at IS NULL AND account IS NOT NULL
-     AND json_extract(account,'$.expiresAt') IS NOT NULL
-     AND date(json_extract(account,'$.expiresAt')) >= date('now','localtime')
-     AND julianday(json_extract(account,'$.expiresAt')) - julianday(date('now','localtime')) <= 30`,
-    userId,
+    `SELECT COUNT(*) AS n FROM bookmarks b WHERE b.deleted_at IS NULL AND b.account IS NOT NULL
+     AND json_extract(b.account,'$.expiresAt') IS NOT NULL
+     AND date(json_extract(b.account,'$.expiresAt')) >= date('now','localtime')
+     AND julianday(json_extract(b.account,'$.expiresAt')) - julianday(date('now','localtime')) <= 30 AND ${vis}`,
+    ...params,
   )
   const expired = one(
-    `SELECT COUNT(*) AS n FROM bookmarks WHERE user_id = ? AND deleted_at IS NULL AND account IS NOT NULL
-     AND json_extract(account,'$.expiresAt') IS NOT NULL
-     AND date(json_extract(account,'$.expiresAt')) < date('now','localtime')`,
-    userId,
+    `SELECT COUNT(*) AS n FROM bookmarks b WHERE b.deleted_at IS NULL AND b.account IS NOT NULL
+     AND json_extract(b.account,'$.expiresAt') IS NOT NULL
+     AND date(json_extract(b.account,'$.expiresAt')) < date('now','localtime') AND ${vis}`,
+    ...params,
   )
   const domainRows = db
     .prepare(
-      `SELECT lower(substr(url_norm, 1, instr(url_norm || '/', '/') - 1)) AS domain, COUNT(*) AS n
-       FROM bookmarks WHERE user_id = ? AND deleted_at IS NULL
+      `SELECT lower(substr(b.url_norm, 1, instr(b.url_norm || '/', '/') - 1)) AS domain, COUNT(*) AS n
+       FROM bookmarks b WHERE b.deleted_at IS NULL AND ${vis}
        GROUP BY domain ORDER BY n DESC LIMIT 12`,
     )
-    .all(userId) as { domain: string; n: number }[]
+    .all(...params) as { domain: string; n: number }[]
   return {
     bookmarks,
     collections,

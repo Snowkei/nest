@@ -23,8 +23,9 @@ Nest 不试图做「网页存档」「AI 摘要」「团队协作」——那些
 
 - **导航页**：问候语、统计卡、置顶、会员雷达、按分组铺开的收藏、最近收藏、未分组收件箱；分组可展开/收起，背景支持纯色或上传图片。
 - **多套导航配置**：像「配置一 · 日常」「配置二 · 专注工作」一样建多套导航页，分别挑分组、区块、列数、背景与问候语，导航页顶部一键切换。
-- **书签库**：网格/列表两种密度，服务端分页，按分组（含子分组）、标签、会员状态筛选，六种排序。
+- **收藏夹**：网格/列表两种密度，服务端分页，按分组（含子分组）、标签、会员状态筛选，六种排序。
 - **分组**：无限层级、拖拽排序、每组的图标（emoji）、强调色、封面图、描述、是否出现在导航页；智能分组按规则自动聚合（最近添加、30 天内到期、已过期、未分组、置顶）。
+- **分组规则 JSON**：一份规则描述「哪些收藏归到哪个分组」，支持按标签、域名、标题、网址、会员状态等条件；导入后生成规则分组，也可以「导入并归类」直接建分组、把匹配的收藏移进去。规则可以导出、再导入到另一台设备。
 - **智能整理**：按标签与域名把散落收藏聚成候选分组，预览、勾选、一键归档，不用一个个手动归类。
 - **会员/账号**：每个网址可记录用户名、套餐、状态、开通日、到期日、金额、币种、周期、自动续费、备注和自定义字段；导航页会提前 30 天提醒，过期标红。
 - **搜索**：标题/描述/网址/标签全文（SQLite FTS5 trigram），支持 `#标签`、`tag:`、`site:github.com`、`in:分组`、`is:pinned` 语法，中文短词自动回退 LIKE。
@@ -32,7 +33,7 @@ Nest 不试图做「网页存档」「AI 摘要」「团队协作」——那些
 - **导入导出**：浏览器 Netscape HTML（Chrome/Edge/Firefox/Safari/Raindrop 都能导出）、Nest JSON 全量备份与恢复。
 - **同步**：GitHub 仓库、WebDAV、S3（兼容 MinIO/R2/B2/七牛等 S3 协议）、本地文件夹；书签、分组、导航配置、外观设置一起同步；单快照 v2 + 记录级 LWW + 墓碑 + 条件写 + 锁文件；可选口令端到端加密（AES-256-GCM）。
 - **多端**：响应式 Web（手机浏览器可用）、PWA 可安装、Chrome/Edge MV3 扩展（弹窗收藏、右键收藏、快捷键）。
-- **多用户**：同一实例可以给家人或朋友各开账号，数据按用户完全隔离；注册默认关闭，管理员在「设置 → 账号」里决定是否开放，第一个账号始终是管理员。
+- **多用户与可见性**：同一实例可以给家人或朋友各开账号，数据按用户隔离；注册默认关闭，管理员在「设置 → 账号」里决定是否开放。管理员可以把某个分组标记为「分享给成员」，成员登录后能看到并打开里面的网址，但不能修改——谁能看到哪些收藏，由管理员决定。
 - **认证**：scrypt 密码、会话 Cookie、`nest_` API Token、登录限速、写操作 Origin 校验；密钥文件与数据同目录，备份即迁移。
 
 ## 快速开始（Docker，推荐）
@@ -81,6 +82,10 @@ location / {
 
 启用 HTTPS 后把 `NEST_SECURE_COOKIES=1`，并建议设置 `NEST_PUBLIC_ORIGIN`。
 
+### Cloudflare
+
+没有公网 IP 也能用：Cloudflare Tunnel + docker compose 的现成配置在 [`deploy/cloudflare`](deploy/cloudflare)，步骤见 [`docs/CLOUDFLARE.md`](docs/CLOUDFLARE.md)。注意 Workers / Pages 不能直接跑 Nest 服务端（依赖 SQLite 与文件系统），Cloudflare 在这里承担的是隧道与 TLS。
+
 ## 浏览器扩展
 
 1. `chrome://extensions` → 打开开发者模式 → 「加载已解压的扩展程序」→ 选择 `apps/extension`。
@@ -91,6 +96,34 @@ location / {
 
 打包分发：`pnpm --filter @nest/extension package` 生成 `dist/nest-extension-0.1.0.zip`。
 Firefox 的 MV3 适配（`background.scripts` + `browser.*`）在路线图里。
+
+## 分组规则 JSON
+
+`设置 → 导航页 → 分组规则` 里可以粘贴或选择一份 JSON：
+
+```json
+{
+  "bundles": [
+    {
+      "name": "设计灵感",
+      "icon": "🎨",
+      "color": "#8b6cc9",
+      "description": "配色、排版与素材站",
+      "match": "any",
+      "rules": [
+        { "field": "tag", "op": "has", "value": "设计" },
+        { "field": "domain", "op": "contains", "value": "dribbble.com" }
+      ]
+    }
+  ]
+}
+```
+
+- `name` 会成为分组名；`match` 为 `any`（任一条件）或 `all`（全部条件）。
+- `field` 支持：`tag`、`domain`、`title`、`url`、`collection`、`pinned`、`createdAt`、`updatedAt`、`expiresAt`、`accountStatus`。
+- `op` 支持：`is`、`isNot`、`contains`、`notContains`、`startsWith`、`has`、`notHas`、`withinDays`、`isTrue`、`isFalse`、`isEmpty`、`isNotEmpty`。
+- 「只建规则分组」= 动态聚合，不移动收藏；「导入并归类」= 同时建实体分组并把匹配收藏移进去。
+- 每个导航配置可以勾选自己要看哪些规则分组，互不干扰；配置随同步一起走。
 
 ## 同步怎么配
 

@@ -96,6 +96,8 @@ export interface Collection {
   accent: string | null
   /** 是否出现在导航页 */
   showInNav: boolean
+  /** 管理员把分组分享给成员（成员只读） */
+  shared: boolean
   kind: CollectionKind
   sort: SortMode
   view: ViewMode
@@ -235,6 +237,8 @@ export interface NavBackground {
 export interface NavProfileConfig {
   /** 要展示的根分组；空数组表示全部 */
   groups: ID[]
+  /** 要展示的规则分组（智能分组）；空数组表示全部 */
+  smartIds: ID[]
   showStats: boolean
   showPinned: boolean
   showRadar: boolean

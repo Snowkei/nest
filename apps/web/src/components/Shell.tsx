@@ -5,6 +5,7 @@ import {
   Compass,
   FolderPlus,
   Library,
+  Lock,
   LogOut,
   Menu as MenuIcon,
   Moon,
@@ -133,6 +134,7 @@ export function Shell() {
     const hidden = new Set<string>()
     const out: typeof flat = []
     for (const node of flat) {
+      if (node.kind === 'smart') continue
       if (node.parentId && hidden.has(node.parentId)) {
         hidden.add(node.id)
         continue
@@ -145,7 +147,7 @@ export function Shell() {
 
   const navItems = [
     { to: '/', label: '导航', icon: Compass, end: true },
-    { to: '/library', label: '书签库', icon: Library },
+    { to: '/library', label: '收藏夹', icon: Library },
     { to: '/trash', label: '回收站', icon: Trash2 },
   ]
 
@@ -271,16 +273,22 @@ export function Shell() {
                       <span className="text-[10.5px] tabular-nums text-muted/60">{(node as unknown as CollectionWithCount).totalCount}</span>
                     ) : null}
                   </button>
-                  <button
-                    className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted opacity-0 transition hover:bg-surface group-hover:opacity-100"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setMenuFor(menuFor === node.id ? null : node.id)
-                    }}
-                    aria-label="分组操作"
-                  >
-                    <MoreHorizontal className="h-3.5 w-3.5" />
-                  </button>
+                  {node.userId === me?.user.id ? (
+                    <button
+                      className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted opacity-0 transition hover:bg-surface group-hover:opacity-100"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setMenuFor(menuFor === node.id ? null : node.id)
+                      }}
+                      aria-label="分组操作"
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <span title="管理员分享的分组，只读" className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted/50">
+                      <Lock className="h-3 w-3" />
+                    </span>
+                  )}
                   {menuFor === node.id ? (
                     <>
                       <div className="fixed inset-0 z-30" onClick={() => setMenuFor(null)} />

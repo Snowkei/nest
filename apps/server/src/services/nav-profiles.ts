@@ -16,6 +16,7 @@ export interface NavProfileRow {
 
 export const DEFAULT_NAV_CONFIG: NavProfileConfig = {
   groups: [],
+  smartIds: [],
   showStats: true,
   showPinned: true,
   showRadar: true,
@@ -40,9 +41,13 @@ export function normalizeBackground(input: unknown): NavBackground {
 export function normalizeNavConfig(input: unknown): NavProfileConfig {
   const raw = (input ?? {}) as Partial<NavProfileConfig>
   const groups = Array.isArray(raw.groups) ? raw.groups.filter((id) => typeof id === 'string').slice(0, 200) : []
+  const smartIds = Array.isArray(raw.smartIds)
+    ? raw.smartIds.filter((id) => typeof id === 'string').slice(0, 200)
+    : []
   const columns = raw.columns === 2 || raw.columns === 3 ? raw.columns : 4
   return {
     groups,
+    smartIds,
     showStats: raw.showStats !== false,
     showPinned: raw.showPinned !== false,
     showRadar: raw.showRadar !== false,

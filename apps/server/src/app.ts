@@ -20,6 +20,7 @@ import { syncRoutes } from './routes/sync'
 import { navProfileRoutes } from './routes/nav-profiles'
 import { organizeRoutes } from './routes/organize'
 import { uploadRoutes } from './routes/uploads'
+import { ruleRoutes } from './routes/rules'
 import { transferRoutes } from './routes/transfer'
 import type { RouteDeps } from './routes/shared'
 
@@ -83,6 +84,7 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<AppB
   await app.register(navProfileRoutes(deps), { prefix: '/api' })
   await app.register(organizeRoutes(deps), { prefix: '/api' })
   await app.register(uploadRoutes(deps), { prefix: '/api' })
+  await app.register(ruleRoutes(deps), { prefix: '/api' })
 
   if (existsSync(config.webDist)) {
     await app.register(fastifyStatic, {

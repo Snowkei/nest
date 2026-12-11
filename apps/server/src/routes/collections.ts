@@ -5,7 +5,7 @@ import {
   createCollection,
   deleteCollection,
   getCollection,
-  listCollections,
+  listCollectionsForUser,
   moveCollection,
   updateCollection,
   type CollectionInput,
@@ -20,7 +20,7 @@ export function collectionRoutes(deps: RouteDeps): (app: FastifyInstance) => voi
       '/collections',
       guard(async (req, reply) => {
         const me = user(deps.db, req)
-        const items = listCollections(deps.db, me.id)
+        const items = listCollectionsForUser(deps.db, me.id)
         const counts = bookmarkCounts(deps.db, me.id)
         const withCounts = items.map((c) => {
           const ids = [...descendantIds(items, c.id)]
@@ -77,7 +77,7 @@ export function collectionRoutes(deps: RouteDeps): (app: FastifyInstance) => voi
         const me = user(deps.db, req)
         const { id } = req.params as { id: string }
         const body = (req.body ?? {}) as { parentId?: string | null; beforeId?: string | null; afterId?: string | null }
-        const all = listCollections(deps.db, me.id)
+        const all = listCollectionsForUser(deps.db, me.id)
         const siblings = all
           .filter((c) => (c.parentId ?? null) === (body.parentId ?? null) && c.id !== id)
           .sort((a, b) => a.position - b.position)

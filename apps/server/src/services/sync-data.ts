@@ -91,13 +91,13 @@ function upsertCollection(db: DB, userId: string, item: Collection): void {
   const parentId = item.parentId ?? null
   db.prepare(
     `INSERT INTO collections
-      (id, user_id, parent_id, name, description, icon, color, cover_url, accent, show_in_nav,
+      (id, user_id, parent_id, name, description, icon, color, cover_url, accent, show_in_nav, shared,
        kind, sort, view, rules, position, created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        parent_id=excluded.parent_id, name=excluded.name, description=excluded.description,
        icon=excluded.icon, color=excluded.color, cover_url=excluded.cover_url, accent=excluded.accent,
-       show_in_nav=excluded.show_in_nav, kind=excluded.kind, sort=excluded.sort, view=excluded.view,
+       show_in_nav=excluded.show_in_nav, shared=excluded.shared, kind=excluded.kind, sort=excluded.sort, view=excluded.view,
        rules=excluded.rules, position=excluded.position, updated_at=excluded.updated_at, deleted_at=excluded.deleted_at
      WHERE collections.user_id = excluded.user_id`,
   ).run(
@@ -111,6 +111,7 @@ function upsertCollection(db: DB, userId: string, item: Collection): void {
     item.coverUrl ?? null,
     item.accent ?? null,
     item.showInNav === false ? 0 : 1,
+    item.shared ? 1 : 0,
     item.kind === 'smart' ? 'smart' : 'folder',
     item.sort ?? 'manual',
     item.view ?? 'grid',
