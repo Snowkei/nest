@@ -27,7 +27,7 @@ import { Badge, Button, Field, Input, Segmented, Switch, useToast } from '../com
 import { cn } from '../lib/format'
 import { api } from '../lib/api'
 import { formatDate, relativeTime } from '../lib/format'
-import { invalidateAll, useCollections, useMe, useNavProfiles, useSettings, useSyncState } from '../lib/queries'
+import { invalidateAll, useCollections, useMe, useMeta, useNavProfiles, useSettings, useSyncState } from '../lib/queries'
 import { useQueryClient } from '@tanstack/react-query'
 import { useUI } from '../store/ui'
 import { useNav } from '../store/nav'
@@ -1230,6 +1230,7 @@ function AccountPanel() {
 }
 
 function AboutPanel() {
+  const { data: meta } = useMeta()
   const toast = useToast()
   const [health, setHealth] = useState<string | null>(null)
 
@@ -1251,7 +1252,7 @@ function AboutPanel() {
         <div className="flex items-start gap-4">
           <img src="/logo.svg" alt="" className="h-14 w-14 rounded-2xl" />
           <div className="text-[12.5px] leading-relaxed text-muted">
-            <p>版本 0.2.1 · 网站收藏夹</p>
+            <p>版本 {meta?.version ?? '…'} · 网站收藏夹</p>
             <p className="mt-1">数据存放在你自己的服务器上；云同步只负责在多端之间传递一份快照。</p>
             <p className="mt-1">当前状态：{health ?? '检查中…'}</p>
           </div>

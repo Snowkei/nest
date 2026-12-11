@@ -87,7 +87,7 @@ export function iconRoutes(deps: RouteDeps): (app: FastifyInstance) => void {
         const collections = auth ? listCollections(deps.db, auth.user.id).length : 0
         reply.send({
           app: 'nest',
-          version: '0.2.1',
+          version: '0.3.0',
           collections,
           extension: deps.config.publicOrigin ?? null,
           hasUsers: users > 0,
