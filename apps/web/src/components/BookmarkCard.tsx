@@ -18,7 +18,7 @@ import { IconButton, MenuItem, MenuList, Badge } from './ui'
 export function Favicon({ bookmark, size = 'md' }: { bookmark: Bookmark; size?: 'sm' | 'md' | 'lg' }) {
   const [failed, setFailed] = useState(false)
   const letter = (hostOf(bookmark.url)[0] || '?').toUpperCase()
-  const src = bookmark.iconHash && !failed ? `/api/icons/${bookmark.iconHash}` : null
+  const src = !failed ? (bookmark.iconHash ? `/api/icons/${bookmark.iconHash}` : bookmark.iconUrl || null) : null
   const dimensions = size === 'lg' ? 'h-12 w-12 rounded-2xl text-lg' : size === 'sm' ? 'h-7 w-7 rounded-lg text-[11px]' : 'h-10 w-10 rounded-xl text-sm'
   return (
     <div

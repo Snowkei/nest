@@ -336,6 +336,8 @@ export class SyncService {
         pushed = result.pushed
         pulled = result.pulled
         applySnapshot(this.db, userId, merged)
+      } else {
+        pushed = local.collections.length + local.bookmarks.length
       }
       let data: Buffer = Buffer.alloc(0)
       for (let attempt = 0; ; attempt++) {

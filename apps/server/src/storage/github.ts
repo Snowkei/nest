@@ -38,8 +38,15 @@ export class GitHubStore implements RemoteStore {
     this.branch = opts.branch?.trim() || 'main'
   }
 
+  /** 配置里给的可以是目录（nest），也可以直接是文件（nest/sync.json）。 */
+  private filePath(): string | null {
+    return /\.(json|enc)$/i.test(this.basePath) ? this.basePath : null
+  }
+
   private repoPath(key: string): string {
     const clean = key.replace(/^\/+/, '')
+    const file = this.filePath()
+    if (file) return key.endsWith('.lock') ? `${file}.lock` : file
     return this.basePath ? `${this.basePath}/${clean}` : clean
   }
 

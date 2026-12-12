@@ -33,60 +33,65 @@ export async function buildSnapshot(env: Env, userId: string) {
 
 export async function applySnapshot(env: Env, userId: string, snapshot: any): Promise<number> {
   if (!snapshot || snapshot.app !== 'nest') throw new HttpError(400, '不是 Nest 的备份文件', 'bad_snapshot')
-  let count = 0
-  for (const collection of snapshot.collections ?? []) {
-    try {
-      const existing = await getOwnCollection(env, userId, collection.id)
-      if (existing) {
-        await updateCollection(env, userId, collection.id, {
-          name: collection.name, parentId: collection.parentId ?? null, description: collection.description,
-          icon: collection.icon, color: collection.color, coverUrl: collection.coverUrl, accent: collection.accent,
-          showInNav: collection.showInNav, shared: collection.shared, kind: collection.kind, rules: collection.rules,
-        })
-      } else {
-        await createCollection(env, userId, {
-          name: collection.name, parentId: null, description: collection.description, icon: collection.icon,
-          color: collection.color, coverUrl: collection.coverUrl, accent: collection.accent,
-          showInNav: collection.showInNav, shared: collection.shared, kind: collection.kind, rules: collection.rules,
-        })
-      }
-    } catch {
-      /* skip */
+  const statements: D1PreparedStatement[] = []
+  const now = nowIso()
+
+  for (const c of snapshot.collections ?? []) {
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO collections (id,user_id,parent_id,name,description,icon,color,cover_url,accent,show_in_nav,shared,kind,sort,view,rules,position,created_at,updated_at,deleted_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,name=excluded.name,description=excluded.description,icon=excluded.icon,color=excluded.color,
+           cover_url=excluded.cover_url,accent=excluded.accent,show_in_nav=excluded.show_in_nav,shared=excluded.shared,kind=excluded.kind,
+           sort=excluded.sort,view=excluded.view,rules=excluded.rules,position=excluded.position,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at`,
+      ).bind(
+        c.id, userId, c.parentId ?? null, c.name, c.description ?? '', c.icon ?? null, c.color ?? null, c.coverUrl ?? null, c.accent ?? null,
+        c.showInNav === false ? 0 : 1, c.shared ? 1 : 0, c.kind ?? 'folder', c.sort ?? 'manual', c.view ?? 'grid',
+        JSON.stringify(c.rules ?? { match: 'all', rules: [] }), c.position ?? 0, c.createdAt ?? now, c.updatedAt ?? now, c.deletedAt ?? null,
+      ),
+    )
+  }
+
+  for (const b of snapshot.bookmarks ?? []) {
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO bookmarks (id,user_id,collection_id,url,url_norm,title,description,icon_url,icon_hash,account,has_password,pinned,visit_count,last_visited_at,created_at,updated_at,deleted_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET collection_id=excluded.collection_id,url=excluded.url,url_norm=excluded.url_norm,title=excluded.title,
+           description=excluded.description,icon_url=excluded.icon_url,icon_hash=excluded.icon_hash,account=excluded.account,
+           has_password=excluded.has_password,pinned=excluded.pinned,visit_count=excluded.visit_count,last_visited_at=excluded.last_visited_at,
+           updated_at=excluded.updated_at,deleted_at=excluded.deleted_at`,
+      ).bind(
+        b.id, userId, b.collectionId ?? null, b.url, b.urlNorm ?? b.url, b.title ?? '', b.description ?? '',
+        b.iconUrl ?? null, b.iconHash ?? null, b.account ? JSON.stringify(b.account) : null, b.hasPassword ? 1 : 0,
+        b.pinned ? 1 : 0, b.visitCount ?? 0, b.lastVisitedAt ?? null, b.createdAt ?? now, b.updatedAt ?? now, b.deletedAt ?? null,
+      ),
+    )
+    statements.push(env.DB.prepare('DELETE FROM bookmark_tags WHERE bookmark_id = ?').bind(b.id))
+    for (const tag of b.tags ?? []) {
+      statements.push(env.DB.prepare('INSERT OR IGNORE INTO bookmark_tags (bookmark_id,user_id,tag) VALUES (?,?,?)').bind(b.id, userId, tag))
     }
   }
-  for (const bookmark of snapshot.bookmarks ?? []) {
-    try {
-      const existing = await getBookmark(env, userId, bookmark.id, true)
-      if (existing) {
-        await updateBookmark(env, userId, bookmark.id, {
-          url: bookmark.url, title: bookmark.title, description: bookmark.description,
-          collectionId: bookmark.collectionId, tags: bookmark.tags, pinned: bookmark.pinned,
-          account: bookmark.account, hasPassword: bookmark.hasPassword,
-        })
-      } else {
-        const result = await createBookmark(env, userId, {
-          url: bookmark.url, title: bookmark.title, description: bookmark.description,
-          collectionId: bookmark.collectionId, tags: bookmark.tags, pinned: bookmark.pinned,
-          account: bookmark.account, hasPassword: bookmark.hasPassword,
-        })
-        if (bookmark.deletedAt) await softDelete(env, userId, result.bookmark.id)
-      }
-      count += 1
-    } catch {
-      /* skip */
-    }
-  }
-  for (const profile of snapshot.navProfiles ?? []) {
-    const existing = await getNavProfile(env, userId, profile.id)
-    if (existing) await updateNavProfile(env, userId, profile.id, { name: profile.name, config: profile.config })
-    else {
-      const created = await createNavProfile(env, userId, { name: profile.name, config: profile.config })
-      void created
-    }
+
+  for (const p of snapshot.navProfiles ?? []) {
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO nav_profiles (id,user_id,name,config,position,created_at,updated_at,deleted_at) VALUES (?,?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name,config=excluded.config,position=excluded.position,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at`,
+      ).bind(p.id, userId, p.name, JSON.stringify(p.config ?? {}), p.position ?? 0, p.createdAt ?? now, p.updatedAt ?? now, p.deletedAt ?? null),
+    )
   }
   for (const entry of snapshot.settings ?? []) {
-    if (entry?.key) await setSetting(env, userId, entry.key, entry.value)
+    if (!entry?.key) continue
+    statements.push(
+      env.DB.prepare('INSERT INTO settings (user_id,key,value,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at')
+        .bind(userId, entry.key, JSON.stringify(entry.value ?? null), entry.updatedAt ?? now),
+    )
   }
-  return count
+
+  for (let i = 0; i < statements.length; i += 50) {
+    await env.DB.batch(statements.slice(i, i + 50))
+  }
+  return statements.length
 }
 

@@ -321,16 +321,20 @@ export function rowToBookmark(row: BookmarkRow, tags: string[] = []): Bookmark {
 export async function tagsFor(env: Env, ids: string[]): Promise<Map<string, string[]>> {
   const map = new Map<string, string[]>()
   if (!ids.length) return map
-  const placeholders = ids.map(() => '?').join(',')
-  const rows = await env.DB.prepare(
-    `SELECT bookmark_id, tag FROM bookmark_tags WHERE bookmark_id IN (${placeholders}) ORDER BY tag ASC`,
-  )
-    .bind(...ids)
-    .all<{ bookmark_id: string; tag: string }>()
-  for (const row of rows.results ?? []) {
-    const list = map.get(row.bookmark_id) ?? []
-    list.push(row.tag)
-    map.set(row.bookmark_id, list)
+  // D1 单条语句最多 100 个绑定参数，按 90 分块。
+  for (let i = 0; i < ids.length; i += 90) {
+    const chunk = ids.slice(i, i + 90)
+    const placeholders = chunk.map(() => '?').join(',')
+    const rows = await env.DB.prepare(
+      `SELECT bookmark_id, tag FROM bookmark_tags WHERE bookmark_id IN (${placeholders}) ORDER BY tag ASC`,
+    )
+      .bind(...chunk)
+      .all<{ bookmark_id: string; tag: string }>()
+    for (const row of rows.results ?? []) {
+      const list = map.get(row.bookmark_id) ?? []
+      list.push(row.tag)
+      map.set(row.bookmark_id, list)
+    }
   }
   return map
 }

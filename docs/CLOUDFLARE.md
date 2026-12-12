@@ -76,3 +76,12 @@ server {
 | 全文搜索 | FTS5 | LIKE |
 | 本地文件夹同步 | ✅ | ❌ |
 | 成本 | 电费 | 免费额度内通常为 0 |
+
+
+## 已部署实例（2026-12）
+
+- 地址：https://nest.lq2757333816.workers.dev
+- Worker `nest`，D1 `nest`（`622a8788-7ef3-4d9f-b111-cfe6e2756fbd`），R2 `nest-icons`，静态资源为 `apps/web/dist`。
+- 与 NAS 版共用 GitHub 同步仓库 `Snowkei/nest-sync`（私有），快照 `nest/sync.json`，所以两边收藏/分组/导航配置一致。
+- 迁移注意：D1 单条 SQL 最多 100 个绑定参数；批量写入必须用 `env.DB.batch()` 分批（同步快照已在 `snapshot.ts` 按 50 条一批处理）；`wrangler d1 execute --command` 一次只执行第一条语句。
+- Workers 的 PBKDF2 迭代上限 100000，密码哈希与 Node 版 scrypt 不互通，两个实例需各自注册账号。
