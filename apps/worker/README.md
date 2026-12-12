@@ -20,6 +20,13 @@
 
 > Workers 与 Node 版是两套独立部署，数据通过「导出快照 → 在另一边恢复」迁移；同步快照格式同为 v2，可以互相读写。
 
+## 已部署实例
+
+- 地址：https://nest.lq2757333816.workers.dev
+- D1：`nest`（`622a8788-7ef3-4d9f-b111-cfe6e2756fbd`）
+- R2：`nest-icons`
+- 首个账号 `snowkei` 为管理员，注册已关闭
+
 ## 部署
 
 前置：一个 Cloudflare 账号，`wrangler` 已在仓库依赖里。
@@ -43,7 +50,7 @@ pnpm -C ../.. build           # 先构建 web
 npx wrangler deploy
 ```
 
-部署完成后：
+部署完成后（本机用 Global API Key 时，wrangler 需要 `CLOUDFLARE_API_KEY` + `CLOUDFLARE_EMAIL`）：
 - 访问 `https://nest.<你的子域>.workers.dev`
 - 第一个注册的账号自动成为管理员
 - 在「设置 → 同步」里可以选 GitHub / WebDAV / S3 做多端同步

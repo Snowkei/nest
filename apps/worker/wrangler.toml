@@ -12,7 +12,7 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "nest"
-database_id = "REPLACE_WITH_YOUR_D1_ID"
+database_id = "622a8788-7ef3-4d9f-b111-cfe6e2756fbd"
 migrations_dir = "migrations"
 
 [[r2_buckets]]

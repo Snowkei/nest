@@ -2,7 +2,7 @@ import type { AuthedUser, Env, UserRow } from './env'
 import { HttpError } from './env'
 
 const te = new TextEncoder()
-const PBKDF2_ITER = 120_000
+const PBKDF2_ITER = 100_000
 
 function b64(bytes: Uint8Array): string {
   let s = ''
