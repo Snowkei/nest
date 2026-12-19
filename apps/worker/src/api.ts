@@ -157,19 +157,27 @@ app.get('/api/auth/me', async (c) => {
   return c.json({ user })
 })
 
-app.patch('/api/auth/password', async (c) => {
+const changePasswordHandler = async (c: any) => {
   const user = await requireUser(c)
-  const input = await body<{ currentPassword?: string; newPassword?: string }>(c)
+  const input = await body<{ current?: string; next?: string; currentPassword?: string; newPassword?: string }>(c)
+  const current = String(input.current ?? input.currentPassword ?? '')
+  const next = String(input.next ?? input.newPassword ?? '')
   const row = await findUser(c.env, user.username)
-  if (!row || !(await verifyPassword(row.password_hash, String(input.currentPassword ?? '')))) {
+  if (!row || !(await verifyPassword(row.password_hash, current))) {
     throw new HttpError(403, '当前密码不对', 'bad_password')
   }
-  if (String(input.newPassword ?? '').length < 8) throw new HttpError(400, '新密码至少 8 位', 'weak_password')
+  if (next.length < 8) throw new HttpError(400, '新密码至少 8 位', 'weak_password')
   await c.env.DB.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
-    .bind(await hashPassword(String(input.newPassword)), nowIso(), user.id)
+    .bind(await hashPassword(next), nowIso(), user.id)
     .run()
+  // 其它设备上的会话全部失效
+  await c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run()
+  const session = await createSession(c.env, user.id, c.req.header('user-agent') ?? null, c.req.header('cf-connecting-ip') ?? null)
+  c.header('set-cookie', await cookieFor(c.env, session.token))
   return c.json({ ok: true })
-})
+}
+app.post('/api/auth/password', changePasswordHandler)
+app.patch('/api/auth/password', changePasswordHandler)
 
 app.get('/api/auth/tokens', async (c) => {
   const user = await requireUser(c)
